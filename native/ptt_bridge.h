@@ -38,6 +38,10 @@ enum rmobl_ptt_event {
 
 /* Writes a new private identity for the host to keep. */
 RMOBL_NODE_API int rmobl_ptt_new_key(uint8_t key[RMOBL_PTT_KEY_SIZE]);
+/* The LXMF delivery destination of a private identity: the address Sideband
+ * shows for it. */
+RMOBL_NODE_API int rmobl_ptt_messaging_address(const uint8_t key[RMOBL_PTT_KEY_SIZE],
+    uint8_t destination[RMOBL_DESTINATION_SIZE]);
 /* Creates an instance with the identity in key, or with a new one, held only in
  * memory, when key is NULL. */
 RMOBL_NODE_API rmobl_ptt *rmobl_ptt_create(const uint8_t *key);

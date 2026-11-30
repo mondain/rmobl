@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:rmobl/audio/voice_audio.dart';
 import 'package:rmobl/audio/voice_codec.dart';
+import 'package:rmobl/ptt/identity_file.dart';
 import 'package:rmobl/network/packet_transport.dart';
 import 'package:rmobl/ptt/ptt_identity.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
@@ -210,7 +212,24 @@ class MemorySecretStore implements SecretStore {
   Future<void> copy(String text) async => copied = text;
 }
 
+class FakeIdentityFiles implements IdentityFiles {
+  /// The file the user picks, or null to cancel.
+  Uint8List? chosen;
+  bool failing = false;
+
+  @override
+  Future<Uint8List?> pick() async {
+    if (failing) throw StateError('unreadable');
+    return chosen;
+  }
+
+  @override
+  Stream<List<int>> gunzip(Stream<List<int>> compressed) =>
+      gzip.decoder.bind(compressed);
+}
+
 class PttHarness {
+  final files = FakeIdentityFiles();
   final node = FakePttNode();
   final identity = Uint8List.fromList(List.generate(64, (i) => i));
   late final store = MemorySecretStore()..saved = identity;
@@ -221,6 +240,9 @@ class PttHarness {
 
   late final session = PttSession(
     identity: PttIdentity(store, () => Uint8List(64)),
+    identityFiles: files,
+    // Stands for the hash: the first byte of the key, repeated.
+    messagingAddress: (identity) => destinationOf(identity.first),
     createNode: (identity) {
       usedIdentity = identity;
       return node;

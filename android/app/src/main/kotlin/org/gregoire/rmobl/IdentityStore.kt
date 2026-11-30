@@ -1,9 +1,12 @@
 package org.gregoire.rmobl
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +17,7 @@ import android.util.AtomicFile
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.KeyStore
 import java.util.concurrent.Executors
@@ -26,17 +30,22 @@ private const val KEYSTORE = "AndroidKeyStore"
 private const val KEY_ALIAS = "rmobl.ptt.identity"
 private const val TRANSFORMATION = "AES/GCM/NoPadding"
 private const val TAG_BITS = 128
+private const val PICK_REQUEST = 0x524e
+private const val FILE_LIMIT = 64 * 1024 * 1024
 
 /**
  * Keeps the push-to-talk identity, encrypted with a key that stays in the
  * Android Keystore. The file is left out of backups, since the key cannot be
  * restored with it. It holds the IV length, the IV and the ciphertext.
+ *
+ * Also reads the file the user chooses to import an identity from.
  */
 class IdentityStore(
-    private val context: Context,
+    private val activity: Activity,
     messenger: BinaryMessenger,
 ) : MethodChannel.MethodCallHandler {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "ptt_identity"))
+    private val file = AtomicFile(File(activity.noBackupFilesDir, "ptt_identity"))
+    private var picking: MethodChannel.Result? = null
     private val main = Handler(Looper.getMainLooper())
 
     // One thread, so that reads and writes happen in order.
@@ -75,6 +84,7 @@ class IdentityStore(
                     result.success(null)
                 }
             }
+            "pick" -> pick(result)
             else -> result.notImplemented()
         }
     }
@@ -87,7 +97,53 @@ class IdentityStore(
                 putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
             }
         }
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }
+
+    private fun pick(result: MethodChannel.Result) {
+        if (picking != null) {
+            result.error("busy", "A file is already being chosen", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+        try {
+            picking = result
+            activity.startActivityForResult(intent, PICK_REQUEST)
+        } catch (error: ActivityNotFoundException) {
+            picking = null
+            result.error("picker", error.toString(), null)
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_REQUEST) return
+        val result = picking ?: return
+        picking = null
+        val chosen = data?.data
+        if (resultCode != Activity.RESULT_OK || chosen == null) {
+            result.success(null)
+        } else {
+            run(result) { readChosen(chosen) }
+        }
+    }
+
+    private fun readChosen(uri: Uri): ByteArray {
+        val input = checkNotNull(activity.contentResolver.openInputStream(uri)) {
+            "The file cannot be opened"
+        }
+        return input.use {
+            val contents = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = it.read(buffer)
+                if (read < 0) break
+                check(contents.size() + read <= FILE_LIMIT) { "The file is too large" }
+                contents.write(buffer, 0, read)
+            }
+            contents.toByteArray()
+        }
     }
 
     private fun run(result: MethodChannel.Result, work: () -> ByteArray?) {

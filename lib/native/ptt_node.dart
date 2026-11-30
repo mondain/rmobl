@@ -15,6 +15,8 @@ const _payloadCapacity = 400;
 
 typedef _Ptt = Pointer<Void>;
 typedef _CreateNative = _Ptt Function(Pointer<Uint8>);
+typedef _AddressNative = Int Function(Pointer<Uint8>, Pointer<Uint8>);
+typedef _Address = int Function(Pointer<Uint8>, Pointer<Uint8>);
 typedef _FreeNative = Void Function(_Ptt);
 typedef _TimedNative = Int Function(_Ptt, Uint64, Uint64);
 typedef _Timed = int Function(_Ptt, int, int);
@@ -47,6 +49,9 @@ final class _PttLibrary {
       announce = library.lookupFunction<_TimedNative, _Timed>(
         'rmobl_ptt_announce',
       ),
+      address = library.lookupFunction<_AddressNative, _Address>(
+        'rmobl_ptt_messaging_address',
+      ),
       tell = library.lookupFunction<_TellNative, _Tell>('rmobl_ptt_tell'),
       call = library
           .lookupFunction<
@@ -76,6 +81,7 @@ final class _PttLibrary {
   final int Function(_Ptt, Pointer<Uint8>) destination;
   final _Timed announce;
   final _Tell tell;
+  final _Address address;
   final int Function(_Ptt, Pointer<Uint8>, int, int) call;
   final _Timed hangUp;
   final _Data send;
@@ -111,6 +117,22 @@ final class NativePttNode implements PttNode, Finalizable {
     key.asTypedList(identitySize).fillRange(0, identitySize, 0);
     return identity;
   });
+
+  /// The LXMF delivery destination of [identity], which Sideband shows.
+  static Uint8List messagingAddress(Uint8List identity) {
+    if (identity.length != identitySize) {
+      throw ArgumentError.value(identity.length, 'identity');
+    }
+    return using((arena) {
+      final key = arena<Uint8>(identitySize);
+      key.asTypedList(identitySize).setAll(0, identity);
+      final output = arena<Uint8>(_destinationSize);
+      final found = _PttLibrary.instance.address(key, output);
+      key.asTypedList(identitySize).fillRange(0, identitySize, 0);
+      if (found != 1) throw StateError('Could not use the identity');
+      return Uint8List.fromList(output.asTypedList(_destinationSize));
+    });
+  }
 
   final _PttLibrary _library;
   late _Ptt _handle;

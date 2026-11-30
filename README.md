@@ -134,11 +134,17 @@ lets others on the network recognize your device.
 While disconnected, **Export identity** shows the private key as Base32 text,
 the form Sideband and `rnid -B` use, and can copy it. **Import identity**
 replaces this device's identity with a pasted key in Base32, or in the hex or
-Base64 forms of `rnid`. Anyone with the key can impersonate you and read what
+Base64 forms of `rnid`, or with the one in a file you choose: a Sideband backup
+(`sideband_backup_*.tar.gz`, from which only `primary_identity` is read), a
+Reticulum identity file, or a text file holding a key. A Sideband backup also
+contains your messages, so delete it when you no longer need it. Before you
+replace the identity, the dialog shows the **Sideband address** (the LXMF
+delivery destination) of the key. Check that it matches what Sideband shows. Anyone with the key can impersonate you and read what
 is sent to you. Importing a Sideband identity gives RMobl the same Reticulum
 identity, but not the same destination: Sideband's messaging address and
-RMobl's push-to-talk destination are derived from different names. Moving an
-identity between RMobl and Sideband has not been tried yet.
+RMobl's push-to-talk destination are derived from different names. The backup
+reader follows the layout of a Sideband 2.3.0 backup. Moving an identity from
+RMobl to Sideband has not been tried.
 
 This works between RMobl installs only. It does not interoperate with
 Sideband or LXST.

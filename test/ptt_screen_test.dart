@@ -369,6 +369,98 @@ void main() {
     await openDialog(tester, 'Cancel');
   });
 
+  final fromFile = Uint8List.fromList(List.generate(64, (i) => 100 + i));
+
+  Future<void> chooseFile(WidgetTester tester) async {
+    await openDialog(tester, 'Import identity');
+    await openDialog(tester, 'Choose file');
+  }
+
+  testWidgets('shows the messaging address of the key to be imported', (
+    tester,
+  ) async {
+    await open(tester);
+    harness.files.chosen = fromFile;
+    String address(int first) =>
+        'Sideband address: ${first.toRadixString(16).padLeft(2, '0') * 16}';
+
+    await openDialog(tester, 'Import identity');
+    expect(find.textContaining('Sideband address:'), findsNothing);
+    await openDialog(tester, 'Choose file');
+    expect(find.text(address(100)), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Private key'),
+      'not a key',
+    );
+    await tester.pump();
+    expect(find.textContaining('Sideband address:'), findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Private key'),
+      encodeIdentity(harness.identity),
+    );
+    await tester.pump();
+    expect(find.text(address(0)), findsOneWidget);
+
+    await openDialog(tester, 'Cancel');
+    expect(harness.store.saved, harness.identity);
+  });
+
+  testWidgets('imports the identity in a chosen file', (tester) async {
+    await open(tester);
+    harness.files.chosen = fromFile;
+
+    await chooseFile(tester);
+    expect(find.text('Identity read from the file.'), findsOneWidget);
+    expect(harness.store.saved, harness.identity);
+    await openDialog(tester, 'Replace identity');
+
+    expect(harness.store.saved, fromFile);
+    expect(find.text('Identity imported.'), findsOneWidget);
+  });
+
+  testWidgets('says when a file holds no identity or cannot be read', (
+    tester,
+  ) async {
+    await open(tester);
+    harness.files.chosen = Uint8List.fromList('notes'.codeUnits);
+
+    await chooseFile(tester);
+    expect(find.text('No identity was found in this file.'), findsOneWidget);
+
+    harness.files.failing = true;
+    await openDialog(tester, 'Choose file');
+    expect(find.text('Could not read the file.'), findsOneWidget);
+    await openDialog(tester, 'Cancel');
+    expect(harness.store.saved, harness.identity);
+  });
+
+  testWidgets('a cancelled file choice changes nothing', (tester) async {
+    await open(tester);
+
+    await chooseFile(tester);
+
+    expect(find.text('Identity read from the file.'), findsNothing);
+    expect(find.text('Replace identity'), findsOneWidget);
+    await openDialog(tester, 'Cancel');
+  });
+
+  testWidgets('typing replaces a chosen file', (tester) async {
+    await open(tester);
+    harness.files.chosen = fromFile;
+    await chooseFile(tester);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Private key'),
+      'not a key',
+    );
+    await openDialog(tester, 'Replace identity');
+
+    expect(find.text('This is not a private identity key.'), findsOneWidget);
+    expect(harness.store.saved, harness.identity);
+    await openDialog(tester, 'Cancel');
+  });
+
   testWidgets('the identity cannot be managed while connected', (tester) async {
     await open(tester);
     await connect(tester);
