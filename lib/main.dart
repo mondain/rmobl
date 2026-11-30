@@ -7,18 +7,29 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'contacts/contact.dart';
 import 'contacts/contacts_screen.dart';
 import 'contacts/contacts_store.dart';
+import 'native/native_check.dart';
+import 'native_licenses.dart';
 import 'storage/app_storage.dart';
 import 'storage/file_app_storage.dart'
     if (dart.library.js_interop) 'storage/web_app_storage.dart';
 import 'voice_session.dart';
 
-void main() => runApp(const RmoblApp());
+void main() {
+  registerNativeLicenses();
+  runApp(const RmoblApp());
+}
 
 class RmoblApp extends StatefulWidget {
-  const RmoblApp({this.contactsStore, this.storage, super.key});
+  const RmoblApp({
+    this.contactsStore,
+    this.storage,
+    this.nativeCheck = checkNativeLibraries,
+    super.key,
+  });
 
   final ContactsStore? contactsStore;
   final AppStorage? storage;
+  final Future<NativeStatus?> Function() nativeCheck;
 
   @override
   State<RmoblApp> createState() => _RmoblAppState();
@@ -81,6 +92,7 @@ class _RmoblAppState extends State<RmoblApp> {
         themeMode: _themeMode,
         appearanceEnabled: !_appearanceBusy,
         onAppearanceSelected: _selectAppearance,
+        nativeCheck: widget.nativeCheck,
       ),
     );
   }
@@ -92,6 +104,7 @@ class VoiceScreen extends StatefulWidget {
     required this.themeMode,
     required this.appearanceEnabled,
     required this.onAppearanceSelected,
+    required this.nativeCheck,
     super.key,
   });
 
@@ -99,6 +112,7 @@ class VoiceScreen extends StatefulWidget {
   final ThemeMode themeMode;
   final bool appearanceEnabled;
   final Future<void> Function(ThemeMode) onAppearanceSelected;
+  final Future<NativeStatus?> Function() nativeCheck;
 
   @override
   State<VoiceScreen> createState() => _VoiceScreenState();
@@ -156,15 +170,22 @@ class _VoiceScreenState extends State<VoiceScreen> {
     } catch (_) {
       // About and the licenses remain available without the version.
     }
+    final native = await widget.nativeCheck();
     if (!mounted) return;
+    String describe(bool working) => working ? 'working' : 'failed';
     showAboutDialog(
       context: context,
       applicationName: 'RMobl',
       applicationVersion: version,
-      children: const [
-        Text('Voice calls and push-to-talk over Reticulum.'),
-        SizedBox(height: 12),
-        Text('This preview simulates voice sessions on your device.'),
+      children: [
+        const Text('Voice calls and push-to-talk over Reticulum.'),
+        const SizedBox(height: 12),
+        const Text('This preview simulates voice sessions on your device.'),
+        if (native != null) ...[
+          const SizedBox(height: 12),
+          Text('Reticulum-C: ${describe(native.reticulum)}'),
+          Text('libopus: ${describe(native.opus)}'),
+        ],
       ],
     );
   }

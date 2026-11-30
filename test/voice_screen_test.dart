@@ -27,6 +27,19 @@ void main() {
     expect(find.byType(LicensePage), findsOneWidget);
   });
 
+  testWidgets('About reports whether the native libraries work', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      RmoblApp(nativeCheck: () async => (reticulum: true, opus: false)),
+    );
+    await tester.tap(find.byTooltip('About RMobl'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Reticulum-C: working'), findsOneWidget);
+    expect(find.text('libopus: failed'), findsOneWidget);
+  });
+
   testWidgets('a valid destination can start and end a demo call', (
     tester,
   ) async {

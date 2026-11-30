@@ -4,7 +4,9 @@ Android, iOS, and web voice app scaffold for
 [Reticulum](https://github.com/markqvist/Reticulum). The Flutter preview has
 a main screen with a Reticulum destination field, a full-duplex call mode,
 and a half-duplex push-to-talk mode. Both modes simulate session state locally.
-The app currently uses no microphone, playback, or network access.
+The app currently uses no microphone, playback, or network access. The
+Android app packages the native Reticulum-C and Opus libraries, and
+**About RMobl** reports whether they work on the device.
 
 ## Run the preview
 
@@ -16,6 +18,10 @@ device, then run:
 flutter pub get
 flutter run
 ```
+
+Android builds also compile the native libraries. They need CMake 3.22.1
+and the NDK from the Android SDK, which Gradle can install, and Git. The
+first build downloads the Reticulum-C and libopus sources.
 
 Enter a 32-character Reticulum destination such as
 0123456789abcdef0123456789abcdef. Select Call to start and end a demo call
@@ -33,6 +39,13 @@ flutter analyze
 flutter test
 flutter build apk --debug
 flutter build ios --simulator
+```
+
+With an Android device or emulator connected, check that the packaged
+libraries load and run:
+
+```sh
+flutter test integration_test -d <device-id>
 ```
 
 The iOS build command requires macOS and Xcode.
@@ -95,8 +108,10 @@ radio profile.
 The native tests cover Opus encoding and decoding and pass synthetic
 audio in both directions over an encrypted Reticulum-C link. Linux and
 standalone WebAssembly tests passed, and the Android native libraries
-built for ARM64 and x86-64. The Flutter app still needs codec bindings,
-live audio I/O, and [LXST](https://github.com/markqvist/LXST) call signaling. See the
+built for ARM64 and x86-64. The Android app builds both libraries into
+the APK for ARM64, 32-bit ARM, and x86-64, and calls a self-check in each
+from Dart. The Flutter app still needs codec and transport bindings for
+calls, live audio I/O, and [LXST](https://github.com/markqvist/LXST) call signaling. See the
 [Sideband interoperability notes](docs/sideband-interop.md) for the
 compatibility target and acceptance tests.
 
