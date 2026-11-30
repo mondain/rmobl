@@ -256,6 +256,17 @@ On macOS with Xcode:
 flutter build ios --simulator
 ```
 
+To install on an iPhone, enable Developer Mode on it (Settings > Privacy &
+Security), connect it, trust the computer, then run:
+
+```sh
+flutter run --release -d <device-id>
+```
+
+The Xcode project signs with the development team `HQRAH8M36X`. Change
+`DEVELOPMENT_TEAM` in Xcode (Runner > Signing & Capabilities) to use your own.
+With a free personal team the app expires after seven days.
+
 The iOS app does not include the native libraries.
 
 ### Tests
