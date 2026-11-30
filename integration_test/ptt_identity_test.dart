@@ -34,4 +34,15 @@ void main() {
       'b81a249c9047bf8fc48e520a5b8513a3',
     );
   });
+
+  test('a key gets the messaging address stock Reticulum gives it', () {
+    final address = NativePttNode.messagingAddress(
+      Uint8List.fromList(List.generate(identitySize, (i) => i)),
+    );
+
+    expect(
+      address.map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
+      'fae321c442e3c9bdcd7a3e79d850e03c',
+    );
+  });
 }

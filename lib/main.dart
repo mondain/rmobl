@@ -160,7 +160,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       },
       onHide: () => _ptt?.disconnect(),
     );
-    if (_ptt != null) unawaited(_loadContacts());
+    unawaited(_loadContacts());
   }
 
   Future<void> _loadContacts() async {
@@ -261,6 +261,46 @@ class _VoiceScreenState extends State<VoiceScreen> {
     _ptt?.dispose();
     _destination.dispose();
     super.dispose();
+  }
+
+  Future<void> _chooseContact() async {
+    FocusScope.of(context).unfocus();
+    final List<Contact> contacts;
+    try {
+      contacts = await widget.contactsStore.read();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not load contacts')));
+      return;
+    }
+    if (!mounted) return;
+    _applyContacts(contacts);
+    final contact = await showModalBottomSheet<Contact>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: contacts.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No contacts yet'),
+              )
+            : ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final contact in contacts)
+                    ListTile(
+                      title: Text(contact.name),
+                      subtitle: Text(contact.destination),
+                      onTap: () => Navigator.pop(context, contact),
+                    ),
+                ],
+              ),
+      ),
+    );
+    if (!mounted || contact == null || !_session.isIdle) return;
+    _destination.text = contact.destination;
+    _chooseDestination(contact.destination);
   }
 
   Future<void> _openContacts() async {
@@ -508,10 +548,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     enableSuggestions: false,
                     textInputAction: TextInputAction.done,
                     onChanged: _chooseDestination,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Reticulum destination',
-                      helperText: '32 hexadecimal characters',
-                      border: OutlineInputBorder(),
+                      helperText:
+                          _names[_destination.text.trim().toLowerCase()] ??
+                          '32 hexadecimal characters',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        tooltip: 'Choose contact',
+                        icon: const Icon(Icons.contacts_outlined),
+                        onPressed: idle
+                            ? () => unawaited(_chooseContact())
+                            : null,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 24),

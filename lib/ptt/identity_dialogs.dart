@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -65,7 +66,7 @@ Future<void> exportIdentity(BuildContext context, PttSession session) async {
   );
 }
 
-/// Replaces this device's identity with a pasted private key.
+/// Replaces this device's identity with a pasted private key or one in a file.
 Future<void> importIdentity(BuildContext context, PttSession session) =>
     showDialog<void>(context: context, builder: (_) => _ImportDialog(session));
 
@@ -80,11 +81,41 @@ class _ImportDialog extends StatefulWidget {
 
 class _ImportDialogState extends State<_ImportDialog> {
   String _text = '';
+  // Read from a file; the key itself is never shown.
+  Uint8List? _fromFile;
   String? _error;
   bool _saving = false;
 
+  Future<void> _chooseFile() async {
+    setState(() {
+      _saving = true;
+      _fromFile = null;
+      _error = null;
+    });
+    Uint8List? identity;
+    String? error;
+    try {
+      final picked = await widget.session.pickIdentity();
+      identity = picked?.identity;
+      if (picked != null && identity == null) {
+        error = 'No identity was found in this file.';
+      }
+    } catch (_) {
+      error = 'Could not read the file.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _fromFile = identity;
+      _error = error;
+    });
+  }
+
+  /// The key that Replace identity would import.
+  Uint8List? get _chosen => _fromFile ?? decodeIdentity(_text);
+
   Future<void> _import() async {
-    final identity = decodeIdentity(_text);
+    final identity = _chosen;
     if (identity == null) {
       setState(() => _error = 'This is not a private identity key.');
       return;
@@ -104,6 +135,7 @@ class _ImportDialogState extends State<_ImportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final chosen = _chosen;
     return AlertDialog(
       title: const Text('Import identity'),
       scrollable: true,
@@ -126,8 +158,26 @@ class _ImportDialogState extends State<_ImportDialog> {
               errorText: _error,
               errorMaxLines: 2,
             ),
-            onChanged: (value) => _text = value,
+            onChanged: (value) => setState(() {
+              _text = value;
+              _fromFile = null;
+              _error = null;
+            }),
           ),
+          const SizedBox(height: 8),
+          const Text('Or choose a Sideband backup or identity file.'),
+          TextButton(
+            onPressed: _saving ? null : _chooseFile,
+            child: const Text('Choose file'),
+          ),
+          if (_fromFile != null) const Text('Identity read from the file.'),
+          if (chosen != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Sideband address: ${widget.session.messagingAddress(chosen)}',
+            ),
+            const Text('Check that it matches the address Sideband shows.'),
+          ],
         ],
       ),
       actions: [

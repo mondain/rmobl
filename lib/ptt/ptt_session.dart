@@ -7,6 +7,7 @@ import '../audio/voice_audio.dart';
 import '../audio/voice_codec.dart';
 import '../network/network_session.dart';
 import '../network/packet_transport.dart';
+import 'identity_file.dart';
 import 'identity_text.dart';
 import 'ptt_identity.dart';
 import 'ptt_node.dart';
@@ -33,6 +34,8 @@ const pttAsk = 4;
 class PttSession extends ChangeNotifier {
   PttSession({
     required this._identity,
+    required this._identityFiles,
+    required this._messagingAddress,
     required this._createNode,
     required this._connect,
     required this._audio,
@@ -59,6 +62,8 @@ class PttSession extends ChangeNotifier {
   static const _ticksSilent = 400;
 
   final PttIdentity _identity;
+  final IdentityFiles _identityFiles;
+  final Uint8List Function(Uint8List identity) _messagingAddress;
   final PttNode Function(Uint8List identity) _createNode;
   final Connect _connect;
   final VoiceAudio _audio;
@@ -174,6 +179,18 @@ class PttSession extends ChangeNotifier {
       encodeIdentity(await _identity.load());
 
   Future<void> copyIdentity(String text) => _identity.copy(text);
+
+  /// Lets the user choose a file holding an identity. Null if they do not;
+  /// otherwise the identity is null when the file holds none.
+  Future<({Uint8List? identity})?> pickIdentity() async {
+    final file = await _identityFiles.pick();
+    if (file == null) return null;
+    return (identity: await identityFromFile(file, _identityFiles.gunzip));
+  }
+
+  /// The address Sideband shows for [identity], to check it before importing.
+  String messagingAddress(Uint8List identity) =>
+      hexString(_messagingAddress(identity));
 
   /// Replaces this device's identity, from the next connection on.
   Future<void> importIdentity(Uint8List identity) async {

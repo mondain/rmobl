@@ -276,6 +276,20 @@ int rmobl_ptt_new_key(uint8_t key[RMOBL_PTT_KEY_SIZE]) {
     return 1;
 }
 
+int rmobl_ptt_messaging_address(const uint8_t key[RMOBL_PTT_KEY_SIZE],
+                                uint8_t destination[RMOBL_DESTINATION_SIZE]) {
+    rnc_identity identity;
+    uint8_t name_hash[10];
+    int found;
+    if (key == NULL || destination == NULL ||
+        rnc_identity_from_private(&identity, key) != RNC_OK) {
+        return 0;
+    }
+    found = rnc_destination_hash("lxmf.delivery", &identity, name_hash, destination) == RNC_OK;
+    rnc_identity_clear(&identity);
+    return found;
+}
+
 rmobl_ptt *rmobl_ptt_create(const uint8_t *key) {
     rmobl_ptt *ptt = calloc(1, sizeof(*ptt));
     if (ptt == NULL) {

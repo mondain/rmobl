@@ -153,6 +153,17 @@ int main(void) {
     }
     CHECK(memcmp(ends[ALICE].destination, ends[BOB].destination, RMOBL_DESTINATION_SIZE) != 0);
 
+    /* The messaging address of a known key, as stock Reticulum computes it. */
+    static const uint8_t lxmf[RMOBL_DESTINATION_SIZE] = {
+        0xfa, 0xe3, 0x21, 0xc4, 0x42, 0xe3, 0xc9, 0xbd,
+        0xcd, 0x7a, 0x3e, 0x79, 0xd8, 0x50, 0xe0, 0x3c};
+    uint8_t counting[RMOBL_PTT_KEY_SIZE], address[RMOBL_DESTINATION_SIZE];
+    for (int i = 0; i < RMOBL_PTT_KEY_SIZE; ++i) {
+        counting[i] = (uint8_t)i;
+    }
+    CHECK(rmobl_ptt_messaging_address(counting, address) == 1);
+    CHECK(memcmp(address, lxmf, sizeof(address)) == 0);
+
     /* A saved key gives the same destination every time. */
     uint8_t key[RMOBL_PTT_KEY_SIZE], other_key[RMOBL_PTT_KEY_SIZE];
     uint8_t first[RMOBL_DESTINATION_SIZE], second[RMOBL_DESTINATION_SIZE];
