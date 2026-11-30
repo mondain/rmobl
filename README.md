@@ -1,8 +1,9 @@
 # RMobl
 
 A voice app for [Reticulum](https://github.com/markqvist/Reticulum), built
-with [Flutter](https://github.com/flutter/flutter). On Android it has live
-push-to-talk between RMobl installs, through a Reticulum node on TCP.
+with [Flutter](https://github.com/flutter/flutter). It has live push-to-talk
+between RMobl installs through a Reticulum node on TCP, tried on Android and
+built but not yet tried on iOS.
 
 It is early software. Full-duplex calls are still simulated, and RMobl does
 not yet talk to Sideband or LXST.
@@ -20,13 +21,13 @@ not yet talk to Sideband or LXST.
 
 Push-to-talk has been tried by hand on a Pixel 10 Pro XL and a Pixel 4 XL,
 with the node on a computer reached over USB. Phones reaching a node over
-Wi-Fi or another network have not been tried. The iOS build has not been
-tried with the current code.
+Wi-Fi or another network have not been tried, and neither has anything marked
+"Built, not yet tried".
 
 The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
-the device tests. Releases do not include an Android package, so build that
-from source.
+the device tests. Releases do not include Android or iOS packages, so build
+those from source.
 
 - [Push-to-talk](#push-to-talk)
 - [Identity](#identity)
@@ -38,7 +39,8 @@ from source.
 
 ## Push-to-talk
 
-Two Android devices (Android 7 or newer) running RMobl can talk, half-duplex.
+Two phones running RMobl can talk, half-duplex. They need Android 7 or newer,
+or iOS 15 or newer.
 
 ### Set up a node
 
@@ -63,7 +65,7 @@ start `rnsd`:
 
 Anyone who can reach that address and port can use the node.
 
-To test without opening a port to your network, set
+To test Android phones without opening a port to your network, set
 `listen_ip = 127.0.0.1`, connect each phone over USB, run this for each, and
 enter `127.0.0.1` as the host:
 
@@ -81,7 +83,7 @@ An Android emulator reaches the computer's `127.0.0.1` at `10.0.2.2`.
    it with the contacts button at the end of the destination box.
 3. The other device shows the caller with **Accept**, **Decline** and
    **Always accept**. Once accepted, both show **Ready to talk**.
-4. Hold **Hold to talk** while speaking. Android asks for the microphone the
+4. Hold **Hold to talk** while speaking. The phone asks for the microphone the
    first time; hold again after allowing it.
 
 The microphone runs only while the button is held. Playback uses the media
@@ -129,16 +131,22 @@ or the app was killed, is removed after about 100 seconds.
 
 ## Identity
 
-Each Android device creates a push-to-talk identity the first time it needs
-one and keeps it, so its destination stays the same. The private key is
-encrypted with a key in the Android Keystore and left out of backups, so
-uninstalling the app or clearing its data loses it. A stable destination also
-lets others on the network recognize your device.
+Each phone creates a push-to-talk identity the first time it needs one and
+keeps it, so its destination stays the same. A stable destination also lets
+others on the network recognize your device. The private key does not move to
+another phone with a backup:
+
+- On Android it is encrypted with a key in the Android Keystore and left out
+  of backups. Uninstalling the app or clearing its data loses it.
+- On iOS it is kept in the Keychain for this device only, readable while the
+  phone is unlocked. Keychain items can outlive the app, so do not count on
+  uninstalling to remove it.
 
 Anyone with the private key can impersonate you and read what is sent to you.
 
 **Export identity**, available while disconnected, shows the key as Base32
-text, the form Sideband and `rnid -B` use, and can copy it.
+text, the form Sideband and `rnid -B` use, and can copy it. On iOS the copy
+stays on the device and expires after two minutes.
 
 **Import identity** replaces this device's identity with:
 
@@ -167,13 +175,13 @@ when the destination belongs to one. Use a contact's menu to edit or delete
 it.
 
 **Appearance** chooses System, Light, or Dark. **About RMobl** shows the
-version, the open-source licenses, and on Android whether the native
+version, the open-source licenses, and on Android and iOS whether the native
 Reticulum-C and Opus libraries work on the device.
 
-**Call** mode, and **Push to talk** outside Android, are demonstrations: they
-use no microphone, playback, or network.
+**Call** mode, and **Push to talk** on the web, are demonstrations: they use no
+microphone, playback, or network.
 
-### Android device tests
+### Device tests
 
 **Device tests** in the app bar checks the audio and network paths separately
 from push-to-talk. It is unavailable while push-to-talk is connected.
@@ -207,8 +215,10 @@ settings carry less than the Opus profiles need.
 
 ## Building and testing
 
-Use [Flutter](https://github.com/flutter/flutter) 3.47 with
-[Dart](https://github.com/dart-lang/sdk) 3.13.
+Use [Flutter](https://github.com/flutter/flutter) 3.47.0 with
+[Dart](https://github.com/dart-lang/sdk) 3.13, the version CI uses. Another
+Flutter version can rewrite `pubspec.lock` so that CI fails, so do not commit
+lock file changes unless you changed a dependency.
 
 ### Android
 
@@ -250,7 +260,16 @@ fallback for browsers that cannot run the Wasm build. See the
 
 ### iOS
 
-On macOS with Xcode:
+On macOS with Xcode and CMake, build the native libraries first. The app does
+not link without them:
+
+```sh
+tool/build_ios_native.sh
+```
+
+It builds ARM64 static libraries for devices and for the simulator on Apple
+silicon, and writes them to `ios/native/`, which is not committed. Run it again
+after changing anything in `native/`. Then:
 
 ```sh
 flutter build ios --simulator
@@ -267,16 +286,8 @@ The Xcode project signs with the development team `HQRAH8M36X`. Change
 `DEVELOPMENT_TEAM` in Xcode (Runner > Signing & Capabilities) to use your own.
 With a free personal team the app expires after seven days.
 
-The native libraries are built separately and linked into the app. Run this
-once, and again after changing anything in `native/`; it needs CMake and Xcode:
-
-```sh
-tool/build_ios_native.sh
-```
-
-It writes `ios/native/`, which is not committed. Build the app only after it.
-The iOS code for audio and the saved identity is in `ios/Runner/VoiceAudio.swift`
-and `ios/Runner/IdentityStore.swift`.
+The iOS code for audio and the saved identity is in
+`ios/Runner/VoiceAudio.swift` and `ios/Runner/IdentityStore.swift`.
 
 ### Tests
 
@@ -310,8 +321,8 @@ The CMake project in `native/` pins
 - `rmobl_opus`: the voice codec, with 20 ms mono frames at 16 kb/s wideband,
   and a 12 kb/s narrowband profile for constrained links
 
-The Android app packages both for ARM64, 32-bit ARM, and x86-64. The web
-module contains the announce code only.
+The Android app packages both for ARM64, 32-bit ARM, and x86-64, and the iOS
+app links both statically. The web module contains the announce code only.
 [Codec2](https://github.com/drowe67/codec2) remains a candidate for a future
 low-airtime radio profile.
 

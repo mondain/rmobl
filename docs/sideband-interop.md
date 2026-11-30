@@ -35,9 +35,26 @@ and LXST implementation source out of the adapter’s inputs.
 | Linux Debug | Six host smoke tests passed. |
 | Standalone WebAssembly with [Emscripten](https://github.com/emscripten-core/emscripten) and [Node](https://github.com/nodejs/node) | The Opus codec and encrypted-link smoke tests passed. |
 | Android NDK | The native libraries built for ARM64 and x86-64. |
+| iOS | The app links the libraries statically. No build or push-to-talk result recorded here yet. |
 | RMobl to RMobl push-to-talk on phones | Worked in a hand test on a Pixel 10 Pro XL (Android 17) and a Pixel 4 XL (Android 13), with `rnsd` reached over USB. |
 | Sideband identity backup | Imported; see below. |
 | Live Sideband calls or push-to-talk | Pending. No stock peer has been observed. |
+
+- `reticulum_smoke` checks a known hash through the linked Reticulum-C SDK.
+- `opus_smoke` covers mono 20 ms encode/decode for both profiles,
+  packet-loss concealment, and decoding a packet containing 120 ms of
+  audio. [RFC 6716, section 2.1](https://www.rfc-editor.org/rfc/rfc6716.html#section-2.1)
+- `opus_link_smoke` serializes encrypted [Reticulum](https://github.com/markqvist/Reticulum) packets, recovers
+  the Opus bytes in both directions, decodes them to PCM, and verifies
+  link teardown. It uses synthetic audio and a fixture-only packet context.
+
+In addition, `ptt_smoke` joins three push-to-talk instances through a relay
+and covers links, payloads and presence messages. It tests RMobl's own
+protocol, not interoperability.
+
+LXST destination and call setup, media framing, and half-duplex floor
+control still need evidence from a stock peer. Full-duplex call audio in the
+app is also pending.
 
 ### Sideband identity backup
 
@@ -52,18 +69,6 @@ and LXST implementation source out of the adapter’s inputs.
   Whether the address it showed matched Sideband's was not recorded.
 - Fixture: `test/fixtures/sideband_backup.tar.gz` was written with Python's
   `tarfile` using that layout and a made-up key.
-
-- `reticulum_smoke` checks a known hash through the linked Reticulum-C SDK.
-- `opus_smoke` covers mono 20 ms encode/decode for both profiles,
-  packet-loss concealment, and decoding a packet containing 120 ms of
-  audio. [RFC 6716, section 2.1](https://www.rfc-editor.org/rfc/rfc6716.html#section-2.1)
-- `opus_link_smoke` serializes encrypted [Reticulum](https://github.com/markqvist/Reticulum) packets, recovers
-  the Opus bytes in both directions, decodes them to PCM, and verifies
-  link teardown. It uses synthetic audio and a fixture-only packet context.
-
-LXST destination and call setup, media framing, and half-duplex floor
-control still need evidence from a stock peer. Full-duplex call audio in the
-app is also pending.
 
 ## Compatibility acceptance
 
