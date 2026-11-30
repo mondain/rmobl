@@ -1,7 +1,9 @@
 name: Pages
 
-# Publishing a release deploys its web build. Run manually from a tag to redeploy.
+# Deploys the web build of a release. The release workflow calls this, publishing
+# a release by hand also runs it, and it can be run from a tag to redeploy.
 on:
+  workflow_call:
   release:
     types: [published]
   workflow_dispatch:

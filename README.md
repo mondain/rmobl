@@ -359,19 +359,20 @@ To release, merge the version change into `main`, then tag that commit with
 `v` followed by the version without the build number:
 
 ```sh
-git tag -a v0.2.0 -m "RMobl 0.2.0"
-git push origin v0.2.0
+git tag -a v0.3.0 -m "RMobl 0.3.0"
+git push origin v0.3.0
 ```
 
-The release workflow checks that the tag matches `pubspec.yaml`, runs the CI
-tests, and creates a draft GitHub release with the web build attached. Review
-the draft and publish it. A version with a suffix, such as `0.2.0-rc.1`, is
-marked as a prerelease. Android and iOS packages are not attached because
-release signing is not set up.
+Pushing the tag is the release: there is no draft or approval step. The
+release workflow checks that the tag matches `pubspec.yaml`, runs the CI
+tests, publishes a GitHub release with the web build attached, and deploys that
+build to <https://mondain.github.io/rmobl/>. If a check fails, nothing is
+published. Edit the release afterwards to add notes to the generated list.
 
-Publishing a release also deploys the WebAssembly build of its tag to
-<https://mondain.github.io/rmobl/>. Prereleases are not deployed. To redeploy
-a release, run the **Pages** workflow from its tag.
+A version with a suffix, such as `0.3.0-rc.1`, is published as a prerelease
+and not deployed. Android and iOS packages are not attached because release
+signing is not set up. To redeploy a release, run the **Pages** workflow from
+its tag.
 
 ## License
 
