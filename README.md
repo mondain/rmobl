@@ -3,9 +3,10 @@
 Android, iOS, and web voice app scaffold for
 [Reticulum](https://github.com/markqvist/Reticulum). The Flutter preview has
 a main screen with a Reticulum destination field, a full-duplex call mode,
-and a half-duplex push-to-talk mode. Both modes simulate session state locally.
-Calls use no microphone, playback, or network access. The web app can also
-exchange Reticulum announces through a USB radio (see
+and a half-duplex push-to-talk mode. Calls are simulated and use no
+microphone, playback, or network access. Push-to-talk is live on Android (see
+[Android push-to-talk](#android-push-to-talk)) and simulated elsewhere. The
+web app can also exchange Reticulum announces through a USB radio (see
 [Web radio](#web-radio)). The Android app packages the native Reticulum-C
 and Opus libraries, **About RMobl** reports whether they work on the device,
 and **Device tests** checks its audio and exchanges Reticulum announces over
@@ -60,10 +61,73 @@ adb -s <device-id> install -r -g build/app/outputs/flutter-apk/app-debug.apk
 flutter test integration_test/audio_test.dart -d <device-id>
 ```
 
+## Android push-to-talk
+
+Two Android devices running RMobl can talk through a Reticulum node that has
+transport enabled and a `TCPServerInterface` without interface access codes.
+On a computer both devices can reach, add this to the Reticulum configuration,
+replacing the address with that computer's, and start `rnsd`:
+
+```ini
+[reticulum]
+  enable_transport = yes
+
+[interfaces]
+  [[RMobl server]]
+    type = TCPServerInterface
+    enabled = yes
+    listen_ip = 192.168.1.10
+    listen_port = 4242
+```
+
+On each device, select **Push to talk**, enter the host and port, and select
+**Connect**. The other device appears in the list once it connects. Tap it.
+The other device shows your destination with **Accept** and **Decline**; once
+it accepts, both show **Ready to talk**. Hold **Hold to talk** while speaking.
+Android asks for the microphone the first time; hold again after allowing it.
+The microphone runs only while the button is held.
+
+No audio is sent or played until a caller is accepted. A request that is not
+answered in 30 seconds is dropped. Choosing a destination yourself accepts it
+in advance, so it can call you back without asking. Accepted and declined
+callers are remembered until you disconnect.
+
+**Always accept** saves the caller as a contact whose calls are accepted
+without asking. The **Accept calls automatically** switch on a contact turns
+this on or off. While you are connected, such a contact can start playing audio
+on your device at any time. Before saving one, check the destination with the
+person you expect, over a channel you trust.
+
+Audio is Opus at 16 kb/s in an encrypted Reticulum link between the two
+devices. It is half-duplex: while one side talks, the other cannot. There is
+one link at a time, and a device that already has one ignores other callers,
+so anyone who can reach the node can keep it busy for a while. Leaving the app
+or switching to **Call** disconnects, so there is no background listening.
+
+### Identity
+
+Each device creates a push-to-talk identity the first time it connects and
+keeps it, so its `rmobl.ptt` destination stays the same. The private key is
+encrypted with a key in the Android Keystore and left out of backups, so
+uninstalling or clearing the app's data loses it. A stable destination also
+lets others on the network recognize your device.
+
+While disconnected, **Export identity** shows the private key as Base32 text,
+the form Sideband and `rnid -B` use, and can copy it. **Import identity**
+replaces this device's identity with a pasted key in Base32, or in the hex or
+Base64 forms of `rnid`. Anyone with the key can impersonate you and read what
+is sent to you. Importing a Sideband identity gives RMobl the same Reticulum
+identity, but not the same destination: Sideband's messaging address and
+RMobl's push-to-talk destination are derived from different names. Moving an
+identity between RMobl and Sideband has not been tried yet.
+
+This works between RMobl installs only. It does not interoperate with
+Sideband or LXST.
+
 ## Android device tests
 
 On Android, **Device tests** in the app bar opens checks that are separate
-from the simulated calls.
+from calls and push-to-talk.
 
 **Audio loopback** records up to 10 seconds from the microphone at 16 kHz
 mono in 20 ms frames, encodes each frame with Opus, and plays the decoded
@@ -172,8 +236,8 @@ audio in both directions over an encrypted Reticulum-C link. Linux and
 standalone WebAssembly tests passed, and the Android native libraries
 built for ARM64 and x86-64. The Android app builds both libraries into
 the APK for ARM64, 32-bit ARM, and x86-64, and calls a self-check in each
-from Dart. The Android app has Dart bindings for the codec, announces, and
-TCP framing. Calls still need media transport and
+from Dart. The Android app has Dart bindings for the codec, announces,
+push-to-talk links, and TCP framing. Calls still need media transport and
 [LXST](https://github.com/markqvist/LXST) call signaling. See the
 [Sideband interoperability notes](docs/sideband-interop.md) for the
 compatibility target and acceptance tests.

@@ -1,0 +1,525 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+
+import '../audio/voice_audio.dart';
+import '../audio/voice_codec.dart';
+import '../network/network_session.dart';
+import '../network/packet_transport.dart';
+import 'identity_text.dart';
+import 'ptt_identity.dart';
+import 'ptt_node.dart';
+
+enum PttState { disconnected, connecting, connected }
+
+/// Where the link stands: this side called and waits, or the peer called and
+/// waits for an answer, or both may talk.
+enum _Link { none, waiting, ringing, refused, open }
+
+/// The first byte of a link payload. Audio is followed by one Opus packet. The
+/// called side sends accept; a caller still waiting for it sends ask, because
+/// link packets can be lost.
+const pttAudio = 1;
+const pttEnd = 2;
+const pttAccept = 3;
+const pttAsk = 4;
+
+/// Live half-duplex voice with one peer, through a Reticulum node on TCP. The
+/// microphone runs only between [startTalking] and [stopTalking]. No audio goes
+/// either way until the called side accepts the caller. Trusted destinations are
+/// accepted at once. So is a chosen peer, and choices made while connected last
+/// until the connection ends.
+class PttSession extends ChangeNotifier {
+  PttSession({
+    required this._identity,
+    required this._createNode,
+    required this._connect,
+    required this._audio,
+    required this._createCodec,
+  });
+
+  static const maxPeers = 20;
+  static const _tickInterval = Duration(milliseconds: 250);
+
+  /// How long without audio ends a transmission whose end marker was lost.
+  static const _silence = Duration(milliseconds: 500);
+
+  /// How long a caller waits for an answer, so that it cannot hold the link.
+  static const _answerTime = Duration(seconds: 30);
+  static const _ticksPerAsk = 8;
+
+  /// A node does not replay old announces to newcomers, so peers are answered.
+  /// Not again for this long, or two peers would answer each other forever.
+  static const _ticksPerAnswer = 40;
+
+  final PttIdentity _identity;
+  final PttNode Function(Uint8List identity) _createNode;
+  final Connect _connect;
+  final VoiceAudio _audio;
+  final VoiceCodec Function() _createCodec;
+
+  PttState _state = PttState.disconnected;
+  String _message = '';
+  String? _destination;
+  String? _target;
+  // The peer at the other end of the link, accepted or not.
+  String? _link;
+  _Link _stage = _Link.none;
+  bool _calling = false;
+  final _approved = <String>{};
+  Set<String> _trusted = {};
+  final _declined = <String>{};
+  Timer? _answerTimer;
+  int _ticks = 0;
+  final _peers = <String>[];
+  // The tick at which each peer was last answered.
+  final _answered = <String, int>{};
+
+  PttNode? _node;
+  PacketTransport? _transport;
+  Timer? _ticker;
+  // Raised to abandon a connection attempt, or an attempt to talk.
+  int _connection = 0;
+  int _talk = 0;
+
+  StreamSubscription<Int16List>? _capture;
+  VoiceCodec? _encoder;
+  VoiceCodec? _decoder;
+  Timer? _silenceTimer;
+  bool _disposed = false;
+
+  PttState get state => _state;
+  String get message => _message;
+
+  /// The local destination, known once a connection has been attempted.
+  String? get destination => _destination;
+
+  /// The peer that can be talked with, if there is one.
+  String? get linkedPeer => _stage == _Link.open ? _link : null;
+
+  /// A caller that has not been accepted or declined yet.
+  String? get caller => _stage == _Link.ringing ? _link : null;
+
+  /// Announced peers, in the order first heard.
+  List<String> get peers => List.unmodifiable(_peers);
+
+  bool get talking => _capture != null;
+  bool get receiving => _decoder != null;
+
+  Future<void> connect(String host, String port) async {
+    if (_state != PttState.disconnected) return;
+    final number = int.tryParse(port.trim());
+    if (host.trim().isEmpty || number == null || number < 1 || number > 65535) {
+      _message = 'Enter a host and a port from 1 to 65535.';
+      _notify();
+      return;
+    }
+    final connection = ++_connection;
+    _state = PttState.connecting;
+    _message = 'Connecting';
+    _notify();
+    final Uint8List identity;
+    try {
+      identity = await _identity.load();
+    } catch (_) {
+      if (connection == _connection) {
+        _drop("Could not load this device's identity.");
+      }
+      return;
+    }
+    if (connection != _connection) return;
+    try {
+      final node = _node = _createNode(identity);
+      _destination = hexString(node.destination);
+      final transport = await _connect(host.trim(), number);
+      if (connection != _connection) {
+        await transport.close();
+        return;
+      }
+      _transport = transport;
+      transport.packets.listen(
+        (packet) {
+          if (connection == _connection) _use((node) => node.input(packet));
+        },
+        onDone: () {
+          if (connection == _connection) _drop('The connection closed.');
+        },
+      );
+      _state = PttState.connected;
+      _message = 'Connected. Choose a peer.';
+      _ticker = Timer.periodic(_tickInterval, (_) => _use(_tick));
+      _use((node) => node.announce());
+      _notify();
+    } catch (_) {
+      if (connection == _connection) _drop('Could not connect.');
+    }
+  }
+
+  /// The private identity as text. Anyone who has it can act as this device.
+  Future<String> exportIdentity() async =>
+      encodeIdentity(await _identity.load());
+
+  Future<void> copyIdentity(String text) => _identity.copy(text);
+
+  /// Replaces this device's identity, from the next connection on.
+  Future<void> importIdentity(Uint8List identity) async {
+    if (_state != PttState.disconnected) {
+      throw StateError('Disconnect before importing an identity');
+    }
+    await _identity.replace(identity);
+    _destination = null;
+    _message = 'Identity imported.';
+    _notify();
+  }
+
+  /// Replaces the destinations whose calls are accepted without asking.
+  void trust(Set<String> destinations) {
+    _trusted = Set.of(destinations);
+    _declined.removeAll(_trusted);
+    final waiting = caller;
+    if (waiting != null && _trusted.contains(waiting)) accept(waiting);
+  }
+
+  /// Chooses the peer to talk with, and links to it when it can be reached.
+  void select(String destination) {
+    final target = destination.toLowerCase();
+    if (_state != PttState.connected || target == _destination) return;
+    _declined.remove(target);
+    _approved.add(target);
+    // Calling the caller back would only replace the link it opened.
+    if (target == caller) return accept(target);
+    if (target == _target &&
+        (_calling || (target == _link && _stage != _Link.none))) {
+      return;
+    }
+    _target = target;
+    _call();
+    _notify();
+  }
+
+  /// Lets [destination] be heard, if it is the caller still waiting.
+  void accept(String destination) {
+    if (destination != caller) return;
+    _answerTimer?.cancel();
+    _approved.add(destination);
+    _target = destination;
+    _use(_open);
+    _notify();
+  }
+
+  /// Hangs up on [destination] and ignores its calls from now on.
+  void decline(String destination) {
+    if (destination != caller) return;
+    _declined.add(destination);
+    _hangUp('Declined the caller.');
+  }
+
+  void _hangUp(String message) {
+    _use((node) => node.hangUp());
+    _message = message;
+    _notify();
+  }
+
+  /// Starts talking terms with a caller that is allowed.
+  void _open(PttNode node) {
+    _stage = _Link.open;
+    _message = 'Ready to talk';
+    node.send(Uint8List.fromList([pttAccept]));
+  }
+
+  void _tick(PttNode node) {
+    node.tick();
+    _ticks++;
+    if (_stage == _Link.waiting && _ticks % _ticksPerAsk == 0) {
+      node.send(Uint8List.fromList([pttAsk]));
+    }
+  }
+
+  void _call() {
+    final bytes = _bytes(_target!);
+    var opening = false;
+    // Replacing a link reports the old one as closed while this drains.
+    _use((node) => opening = node.call(bytes));
+    _calling = opening;
+    _message = opening
+        ? 'Connecting to peer'
+        : 'Waiting for the destination to announce.';
+  }
+
+  static Uint8List _bytes(String hex) => Uint8List.fromList([
+    for (var i = 0; i < hex.length; i += 2)
+      int.parse(hex.substring(i, i + 2), radix: 16),
+  ]);
+
+  /// Runs [action] on the node, then handles everything it reports.
+  void _use(void Function(PttNode node) action) {
+    final node = _node;
+    if (node == null || _transport == null) return;
+    try {
+      action(node);
+      var changed = false;
+      for (var event = node.next(); event != null; event = node.next()) {
+        changed = _handle(node, event) || changed;
+        // Handling an event can end the connection.
+        if (_node != node) return;
+      }
+      if (changed) _notify();
+    } catch (_) {
+      _drop('The connection failed.');
+    }
+  }
+
+  /// Returns true if what listeners see changed.
+  bool _handle(PttNode node, PttEvent event) {
+    switch (event) {
+      case PttSend(:final packet):
+        _transport!.send(packet);
+        return false;
+      case PttPeer(:final destination):
+        return _heard(node, hexString(destination));
+      case PttLinked(:final destination):
+        _link = _target = hexString(destination);
+        _stage = _Link.waiting;
+        _calling = false;
+        _message = 'Waiting for the peer to accept.';
+        return true;
+      case PttIncoming(:final destination):
+        _incoming(node, hexString(destination));
+        return true;
+      case PttUnlinked():
+        _unlinked();
+        return true;
+      case PttPayload(:final data):
+        return data.isNotEmpty && _payload(node, data);
+    }
+  }
+
+  void _incoming(PttNode node, String peer) {
+    _link = peer;
+    _calling = false;
+    if (_approved.contains(peer) || _trusted.contains(peer)) {
+      _target = peer;
+      _open(node);
+      return;
+    }
+    if (_declined.contains(peer)) {
+      // This event loop picks up the end of the link.
+      _stage = _Link.refused;
+      node.hangUp();
+      return;
+    }
+    _stage = _Link.ringing;
+    _message = 'Accept or decline the caller.';
+    _answerTimer = Timer(_answerTime, () {
+      if (caller == peer) _hangUp('Missed a caller.');
+    });
+  }
+
+  void _unlinked() {
+    _stopCapture();
+    _stopPlayback();
+    _answerTimer?.cancel();
+    _message = switch (_stage) {
+      _Link.ringing => 'The caller hung up.',
+      _Link.waiting => 'The peer did not accept.',
+      _Link.refused => 'Declined the caller.',
+      _ => 'The link to the peer closed.',
+    };
+    // Do not call again by itself, unless another peer has been chosen since.
+    if (_stage == _Link.waiting && _target == _link) _target = null;
+    _link = null;
+    _stage = _Link.none;
+    _calling = false;
+  }
+
+  /// Returns true if what listeners see changed.
+  bool _payload(PttNode node, Uint8List data) {
+    switch (data[0]) {
+      case pttAccept:
+        // Only the side that called can be let in this way.
+        if (_stage != _Link.waiting) return false;
+        _stage = _Link.open;
+        _message = 'Ready to talk';
+        return true;
+      case pttAsk:
+        if (_stage == _Link.open) node.send(Uint8List.fromList([pttAccept]));
+        return false;
+      default:
+        return _stage == _Link.open && _received(data);
+    }
+  }
+
+  bool _heard(PttNode node, String peer) {
+    final added = !_peers.contains(peer);
+    if (added) {
+      _peers.add(peer);
+      if (_peers.length > maxPeers) _peers.removeAt(0);
+    }
+    final answered = _answered[peer];
+    if (answered == null || _ticks - answered >= _ticksPerAnswer) {
+      _answered[peer] = _ticks;
+      node.announce();
+    }
+    if (peer == _target &&
+        !_calling &&
+        !(_link == peer && _stage != _Link.none)) {
+      // Not _call(): this is already inside the node's event loop.
+      _calling = node.call(_bytes(peer));
+      if (_calling) _message = 'Connecting to peer';
+      return true;
+    }
+    return added;
+  }
+
+  Future<void> startTalking() async {
+    if (!_canTalk) return;
+    final talk = ++_talk;
+    try {
+      if (!await _audio.hasMicrophonePermission()) {
+        final granted = await _audio.requestMicrophonePermission();
+        // The prompt interrupts the press, so wait for another one.
+        _message = granted
+            ? 'Microphone allowed. Hold to talk again.'
+            : 'Microphone permission denied.';
+        _notify();
+        return;
+      }
+      if (talk != _talk || !_canTalk) return;
+      _encoder = _createCodec();
+      _capture = _audio.capture().listen(
+        _sendFrame,
+        onError: (Object _) {
+          stopTalking();
+          _message = 'Could not record.';
+          _notify();
+        },
+        onDone: stopTalking,
+      );
+      _message = 'Ready to talk';
+      _notify();
+    } catch (_) {
+      _stopCapture();
+      _message = 'Could not record.';
+      _notify();
+    }
+  }
+
+  bool get _canTalk => linkedPeer != null && !talking && !receiving;
+
+  void _sendFrame(Int16List frame) {
+    final encoder = _encoder;
+    if (encoder == null) return;
+    _use((node) {
+      node.send(Uint8List.fromList([pttAudio, ...encoder.encode(frame)]));
+    });
+  }
+
+  void stopTalking() {
+    _talk++;
+    if (!talking) return;
+    _stopCapture();
+    _use((node) => node.send(Uint8List.fromList([pttEnd])));
+    _notify();
+  }
+
+  void _stopCapture() {
+    final capture = _capture;
+    if (capture == null) return;
+    _capture = null;
+    unawaited(capture.cancel().catchError((Object _) {}));
+    _encoder?.close();
+    _encoder = null;
+  }
+
+  /// Returns true if receiving started or ended.
+  bool _received(Uint8List data) {
+    if (data[0] == pttEnd) return _finishPlayback();
+    if (data[0] != pttAudio || data.length < 2 || talking) return false;
+    final started = !receiving;
+    if (started) {
+      _decoder = _createCodec();
+      _ignoreErrors(_audio.startPlayback());
+    }
+    _silenceTimer?.cancel();
+    _silenceTimer = Timer(_silence, () {
+      if (_finishPlayback()) _notify();
+    });
+    try {
+      _ignoreErrors(_audio.write(_decoder!.decode(data.sublist(1))));
+    } catch (_) {
+      // A packet that does not decode is dropped.
+    }
+    return started;
+  }
+
+  bool _finishPlayback() {
+    if (!receiving) return false;
+    _releaseDecoder();
+    _ignoreErrors(_audio.finishPlayback());
+    return true;
+  }
+
+  void _stopPlayback() {
+    if (!receiving) return;
+    _releaseDecoder();
+    _ignoreErrors(_audio.stopPlayback());
+  }
+
+  void _releaseDecoder() {
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
+    _decoder?.close();
+    _decoder = null;
+  }
+
+  // Playback fails when the app is not in the foreground.
+  void _ignoreErrors(Future<Object?> future) =>
+      unawaited(future.then<void>((_) {}, onError: (Object _) {}));
+
+  void disconnect() {
+    if (_state == PttState.disconnected) return;
+    stopTalking();
+    _use((node) => node.hangUp());
+    _drop('Disconnected.');
+  }
+
+  /// Releases the connection without sending anything more.
+  void _drop(String message) {
+    _connection++;
+    _talk++;
+    _ticker?.cancel();
+    _ticker = null;
+    _stopCapture();
+    _stopPlayback();
+    final transport = _transport;
+    _transport = null;
+    if (transport != null) _ignoreErrors(transport.close());
+    _node?.close();
+    _node = null;
+    _answerTimer?.cancel();
+    _target = null;
+    _link = null;
+    _stage = _Link.none;
+    _calling = false;
+    _approved.clear();
+    _declined.clear();
+    _peers.clear();
+    _answered.clear();
+    _ticks = 0;
+    _state = PttState.disconnected;
+    _message = message;
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    disconnect();
+    _disposed = true;
+    super.dispose();
+  }
+}

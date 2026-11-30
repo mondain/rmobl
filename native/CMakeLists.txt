@@ -63,6 +63,14 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME hdlc_smoke COMMAND hdlc_smoke)
 endif()
 
+# Push-to-talk links for the Android app.
+target_sources(rmobl_reticulum PRIVATE ptt_bridge.c)
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(ptt_smoke ptt_smoke.c)
+    target_link_libraries(ptt_smoke PRIVATE rmobl_reticulum reticulum_c::reticulum_c)
+    add_test(NAME ptt_smoke COMMAND ptt_smoke)
+endif()
+
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_executable(reticulum_smoke reticulum_smoke.c)
     target_link_libraries(reticulum_smoke PRIVATE rmobl_reticulum)

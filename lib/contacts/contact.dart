@@ -1,9 +1,12 @@
 import '../reticulum_destination.dart';
 
 class Contact {
-  Contact({required String name, required String destination})
-    : name = name.trim(),
-      destination = destination.trim().toLowerCase() {
+  Contact({
+    required String name,
+    required String destination,
+    this.autoAccept = false,
+  }) : name = name.trim(),
+       destination = destination.trim().toLowerCase() {
     if (this.name.isEmpty || !isReticulumDestination(this.destination)) {
       throw const FormatException('Invalid contact');
     }
@@ -15,11 +18,22 @@ class Contact {
     if (name is! String || destination is! String) {
       throw const FormatException('Invalid contact');
     }
-    return Contact(name: name, destination: destination);
+    return Contact(
+      name: name,
+      destination: destination,
+      autoAccept: json['autoAccept'] == true,
+    );
   }
 
   final String name;
   final String destination;
 
-  Map<String, String> toJson() => {'name': name, 'destination': destination};
+  /// Whether live calls from this destination are accepted without asking.
+  final bool autoAccept;
+
+  Map<String, Object> toJson() => {
+    'name': name,
+    'destination': destination,
+    if (autoAccept) 'autoAccept': true,
+  };
 }

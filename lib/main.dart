@@ -10,6 +10,9 @@ import 'contacts/contacts_store.dart';
 import 'device/device_tests.dart';
 import 'native/native_check.dart';
 import 'native_licenses.dart';
+import 'ptt/ptt_panel.dart';
+import 'ptt/ptt_platform.dart';
+import 'ptt/ptt_session.dart';
 import 'radio/radio_platform.dart';
 import 'radio/radio_screen.dart';
 import 'storage/app_storage.dart';
@@ -19,7 +22,7 @@ import 'voice_session.dart';
 
 void main() {
   registerNativeLicenses();
-  runApp(RmoblApp(radio: defaultRadioPlatform()));
+  runApp(RmoblApp(radio: defaultRadioPlatform(), createPtt: defaultPtt()));
 }
 
 class RmoblApp extends StatefulWidget {
@@ -28,6 +31,7 @@ class RmoblApp extends StatefulWidget {
     this.storage,
     this.nativeCheck = checkNativeLibraries,
     this.radio,
+    this.createPtt,
     super.key,
   });
 
@@ -35,6 +39,7 @@ class RmoblApp extends StatefulWidget {
   final AppStorage? storage;
   final Future<NativeStatus?> Function() nativeCheck;
   final RadioPlatform? radio;
+  final PttSession Function()? createPtt;
 
   @override
   State<RmoblApp> createState() => _RmoblAppState();
@@ -99,6 +104,7 @@ class _RmoblAppState extends State<RmoblApp> {
         onAppearanceSelected: _selectAppearance,
         nativeCheck: widget.nativeCheck,
         radio: widget.radio,
+        createPtt: widget.createPtt,
       ),
     );
   }
@@ -112,6 +118,7 @@ class VoiceScreen extends StatefulWidget {
     required this.onAppearanceSelected,
     required this.nativeCheck,
     this.radio,
+    this.createPtt,
     super.key,
   });
 
@@ -121,6 +128,7 @@ class VoiceScreen extends StatefulWidget {
   final Future<void> Function(ThemeMode) onAppearanceSelected;
   final Future<NativeStatus?> Function() nativeCheck;
   final RadioPlatform? radio;
+  final PttSession Function()? createPtt;
 
   @override
   State<VoiceScreen> createState() => _VoiceScreenState();
@@ -131,16 +139,125 @@ class _VoiceScreenState extends State<VoiceScreen> {
   final _destination = TextEditingController();
   late final AppLifecycleListener _lifecycle;
   int? _talkPointer;
+  PttSession? _ptt;
+  PttState _pttState = PttState.disconnected;
+  String? _linkedPeer;
+  Map<String, String> _names = {};
+  // Set while the destination is one a caller put there.
+  String? _callerDestination;
+
+  /// Whether the push-to-talk controls carry real audio.
+  bool get _live => _ptt != null && _session.mode == VoiceMode.pushToTalk;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onInactive: _stopSession);
+    _ptt = widget.createPtt?.call()?..addListener(_pttChanged);
+    _lifecycle = AppLifecycleListener(
+      onInactive: () {
+        _stopSession();
+        _ptt?.stopTalking();
+      },
+      onHide: () => _ptt?.disconnect(),
+    );
+    if (_ptt != null) unawaited(_loadContacts());
+  }
+
+  Future<void> _loadContacts() async {
+    try {
+      final contacts = await widget.contactsStore.read();
+      if (mounted) _applyContacts(contacts);
+    } catch (_) {
+      // Without the address book, every caller is asked about.
+    }
+  }
+
+  void _applyContacts(List<Contact> contacts) {
+    setState(() {
+      _names = {
+        for (final contact in contacts) contact.destination: contact.name,
+      };
+    });
+    _ptt?.trust({
+      for (final contact in contacts)
+        if (contact.autoAccept) contact.destination,
+    });
+  }
+
+  Future<void> _alwaysAccept(String destination) async {
+    try {
+      var contacts = await widget.contactsStore.read();
+      if (!mounted) return;
+      var name = contacts
+          .where((contact) => contact.destination == destination)
+          .firstOrNull
+          ?.name;
+      name ??= await showDialog<String>(
+        context: context,
+        builder: (_) => const _CallerNameDialog(),
+      );
+      if (!mounted || name == null) return;
+      final trusted = Contact(
+        name: name,
+        destination: destination,
+        autoAccept: true,
+      );
+      contacts = [
+        for (final contact in contacts)
+          if (contact.destination != destination) contact,
+        trusted,
+      ];
+      await widget.contactsStore.write(contacts);
+      // Accepts the caller too, if it is still waiting.
+      if (mounted) _applyContacts(contacts);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not save contacts')));
+    }
+  }
+
+  void _pttChanged() {
+    final ptt = _ptt!;
+    final connected = ptt.state == PttState.connected;
+    final newlyConnected = connected && _pttState != PttState.connected;
+    _pttState = ptt.state;
+    final peer = ptt.linkedPeer;
+    final newPeer = peer != null && peer != _linkedPeer;
+    _linkedPeer = peer;
+    // An incoming caller becomes the destination, so that a reply reaches it.
+    if (newPeer && peer != _destination.text.trim().toLowerCase()) {
+      _setDestination(peer);
+      _callerDestination = peer;
+    }
+    // Left there, the next connection would call and so accept it unasked.
+    if (ptt.state == PttState.disconnected && _callerDestination != null) {
+      if (_destination.text == _callerDestination) _setDestination('');
+      _callerDestination = null;
+    }
+    setState(() {});
+    if (newlyConnected && _session.hasDestination) {
+      ptt.select(_destination.text.trim());
+    }
+  }
+
+  void _setDestination(String value) {
+    _destination.text = value;
+    _session.setDestination(value);
+  }
+
+  void _chooseDestination(String value) {
+    _callerDestination = null;
+    setState(() => _session.setDestination(value));
+    if (_live && _session.hasDestination) _ptt!.select(value.trim());
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    _ptt?.removeListener(_pttChanged);
+    _ptt?.dispose();
     _destination.dispose();
     super.dispose();
   }
@@ -149,14 +266,18 @@ class _VoiceScreenState extends State<VoiceScreen> {
     FocusScope.of(context).unfocus();
     final contact = await Navigator.of(context).push<Contact>(
       MaterialPageRoute(
-        builder: (_) => ContactsScreen(store: widget.contactsStore),
+        builder: (_) => ContactsScreen(
+          store: widget.contactsStore,
+          offerAutoAccept: _ptt != null,
+          onSaved: (contacts) {
+            if (mounted) _applyContacts(contacts);
+          },
+        ),
       ),
     );
     if (!mounted || contact == null || !_session.isIdle) return;
-    setState(() {
-      _destination.text = contact.destination;
-      _session.setDestination(contact.destination);
-    });
+    _destination.text = contact.destination;
+    _chooseDestination(contact.destination);
   }
 
   void _openRadio(RadioPlatform radio) {
@@ -202,7 +323,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
       children: [
         const Text('Voice calls and push-to-talk over Reticulum.'),
         const SizedBox(height: 12),
-        const Text('This preview simulates voice sessions on your device.'),
+        Text(
+          widget.createPtt == null
+              ? 'This preview simulates voice sessions on your device.'
+              : 'Calls are simulated. Push-to-talk sends live audio to '
+                    'another RMobl.',
+        ),
         if (native != null) ...[
           const SizedBox(height: 12),
           Text('Reticulum-C: ${describe(native.reticulum)}'),
@@ -226,25 +352,56 @@ class _VoiceScreenState extends State<VoiceScreen> {
   }
 
   void _startTalking(PointerDownEvent event) {
-    if (event.buttons != kPrimaryButton || !_session.start()) return;
+    if (event.buttons != kPrimaryButton) return;
+    if (_live) {
+      _talkPointer = event.pointer;
+      FocusScope.of(context).unfocus();
+      unawaited(_ptt!.startTalking());
+      return;
+    }
+    if (!_session.start()) return;
     FocusScope.of(context).unfocus();
     setState(() => _talkPointer = event.pointer);
   }
 
   void _stopTalking(PointerEvent event) {
-    if (event.pointer == _talkPointer) _stopSession();
+    if (event.pointer != _talkPointer) return;
+    if (_live) {
+      _talkPointer = null;
+      _ptt!.stopTalking();
+    } else {
+      _stopSession();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final mode = _session.mode;
     final isCall = mode == VoiceMode.call;
-    final status = switch (_session.activity) {
-      VoiceActivity.calling => 'Demo call active',
-      VoiceActivity.transmitting => 'Demo transmission active',
-      VoiceActivity.idle when !_session.hasDestination => 'Enter a destination',
-      VoiceActivity.idle => isCall ? 'Ready to call' : 'Ready to talk',
-    };
+    final ptt = _live ? _ptt : null;
+    final talking = ptt?.talking ?? false;
+    final idle = _session.isIdle && !talking;
+    // Radio and device tests use the same hardware or network as a connection.
+    final offline = ptt == null || ptt.state == PttState.disconnected;
+    final status = ptt != null
+        ? ptt.talking
+              ? 'Talking'
+              : ptt.receiving
+              ? 'Receiving'
+              : ptt.message.isEmpty
+              ? 'Not connected'
+              : ptt.message
+        : switch (_session.activity) {
+            VoiceActivity.calling => 'Demo call active',
+            VoiceActivity.transmitting => 'Demo transmission active',
+            VoiceActivity.idle when !_session.hasDestination =>
+              'Enter a destination',
+            VoiceActivity.idle => isCall ? 'Ready to call' : 'Ready to talk',
+          };
+    final canTalk = ptt == null
+        ? _session.hasDestination
+        : ptt.linkedPeer == _destination.text.trim().toLowerCase() &&
+              !ptt.receiving;
 
     return Scaffold(
       appBar: AppBar(
@@ -253,18 +410,18 @@ class _VoiceScreenState extends State<VoiceScreen> {
           if (widget.radio case final radio?)
             IconButton(
               tooltip: 'Radio',
-              onPressed: _session.isIdle ? () => _openRadio(radio) : null,
+              onPressed: idle && offline ? () => _openRadio(radio) : null,
               icon: const Icon(Icons.settings_input_antenna),
             ),
           IconButton(
             tooltip: 'Contacts',
-            onPressed: _session.isIdle ? _openContacts : null,
+            onPressed: idle ? _openContacts : null,
             icon: const Icon(Icons.contacts_outlined),
           ),
           if (deviceTestsBuilder() case final builder?)
             IconButton(
               tooltip: 'Device tests',
-              onPressed: _session.isIdle
+              onPressed: idle && offline
                   ? () => _openDeviceTests(builder)
                   : null,
               icon: const Icon(Icons.build_outlined),
@@ -304,7 +461,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Local preview · calls are simulated',
+                    ptt == null
+                        ? 'Local preview · calls are simulated'
+                        : 'Live push-to-talk over Reticulum',
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 20),
@@ -318,21 +477,36 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ],
                     selected: {mode},
                     showSelectedIcon: false,
-                    onSelectionChanged: _session.isIdle
-                        ? (selection) => setState(
-                            () => _session.selectMode(selection.single),
-                          )
+                    onSelectionChanged: idle
+                        ? (selection) {
+                            setState(
+                              () => _session.selectMode(selection.single),
+                            );
+                            if (!_live) _ptt?.disconnect();
+                          }
                         : null,
                   ),
                   const SizedBox(height: 16),
+                  if (ptt != null) ...[
+                    PttPanel(
+                      session: ptt,
+                      names: _names,
+                      onAlwaysAccept: (caller) =>
+                          unawaited(_alwaysAccept(caller)),
+                      onPeer: (peer) {
+                        _destination.text = peer;
+                        _chooseDestination(peer);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   TextField(
                     controller: _destination,
-                    enabled: _session.isIdle,
+                    enabled: idle,
                     autocorrect: false,
                     enableSuggestions: false,
                     textInputAction: TextInputAction.done,
-                    onChanged: (value) =>
-                        setState(() => _session.setDestination(value)),
+                    onChanged: _chooseDestination,
                     decoration: const InputDecoration(
                       labelText: 'Reticulum destination',
                       helperText: '32 hexadecimal characters',
@@ -359,8 +533,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     )
                   else
                     _PushToTalkButton(
-                      enabled: _session.hasDestination,
+                      enabled: canTalk,
                       transmitting:
+                          talking ||
                           _session.activity == VoiceActivity.transmitting,
                       onPress: _startTalking,
                       onRelease: _stopTalking,
@@ -424,6 +599,45 @@ class _PushToTalkButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Names a caller being saved as a contact.
+class _CallerNameDialog extends StatefulWidget {
+  const _CallerNameDialog();
+
+  @override
+  State<_CallerNameDialog> createState() => _CallerNameDialogState();
+}
+
+class _CallerNameDialogState extends State<_CallerNameDialog> {
+  String _name = '';
+
+  void _save() {
+    final name = _name.trim();
+    if (name.isNotEmpty) Navigator.pop(context, name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Save caller'),
+      scrollable: true,
+      content: TextField(
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(labelText: 'Name'),
+        onChanged: (value) => _name = value,
+        onSubmitted: (_) => _save(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
     );
   }
 }

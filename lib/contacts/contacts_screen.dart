@@ -5,9 +5,18 @@ import 'contact.dart';
 import 'contacts_store.dart';
 
 class ContactsScreen extends StatefulWidget {
-  const ContactsScreen({required this.store, super.key});
+  const ContactsScreen({
+    required this.store,
+    this.offerAutoAccept = false,
+    this.onSaved,
+    super.key,
+  });
 
   final ContactsStore store;
+
+  /// Whether this platform has live calls that a contact could be let into.
+  final bool offerAutoAccept;
+  final ValueChanged<List<Contact>>? onSaved;
 
   @override
   State<ContactsScreen> createState() => _ContactsScreenState();
@@ -40,6 +49,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
     setState(() => _saving = true);
     try {
       await widget.store.write(contacts);
+      widget.onSaved?.call(contacts);
       if (mounted) setState(() => _contacts = contacts);
     } catch (_) {
       if (!mounted) return;
@@ -59,8 +69,11 @@ class _ContactsScreenState extends State<ContactsScreen> {
     };
     final updated = await showDialog<Contact>(
       context: context,
-      builder: (_) =>
-          _ContactEditor(contact: previous, savedDestinations: destinations),
+      builder: (_) => _ContactEditor(
+        contact: previous,
+        savedDestinations: destinations,
+        offerAutoAccept: widget.offerAutoAccept,
+      ),
     );
     if (!mounted || updated == null) return;
     await _save([
@@ -160,7 +173,10 @@ class _ContactEditor extends StatefulWidget {
   const _ContactEditor({
     required this.contact,
     required this.savedDestinations,
+    required this.offerAutoAccept,
   });
+
+  final bool offerAutoAccept;
 
   final Contact? contact;
   final Set<String> savedDestinations;
@@ -173,6 +189,7 @@ class _ContactEditorState extends State<_ContactEditor> {
   final _form = GlobalKey<FormState>();
   late String _name;
   late String _destination;
+  late bool _autoAccept = widget.contact?.autoAccept ?? false;
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +232,13 @@ class _ContactEditorState extends State<_ContactEditor> {
               },
               onSaved: (value) => _destination = value!,
             ),
+            if (widget.offerAutoAccept)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Accept calls automatically'),
+                value: _autoAccept,
+                onChanged: (value) => setState(() => _autoAccept = value),
+              ),
           ],
         ),
       ),
@@ -230,7 +254,11 @@ class _ContactEditorState extends State<_ContactEditor> {
             form.save();
             Navigator.pop(
               context,
-              Contact(name: _name, destination: _destination),
+              Contact(
+                name: _name,
+                destination: _destination,
+                autoAccept: _autoAccept,
+              ),
             );
           },
           child: const Text('Save'),
