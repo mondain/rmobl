@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__APPLE__)
 #define RMOBL_NODE_API __attribute__((visibility("default")))
 #else
 #define RMOBL_NODE_API

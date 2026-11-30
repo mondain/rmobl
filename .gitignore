@@ -49,3 +49,6 @@ app.*.map.json
 
 # Built by tool/build_web_native.sh
 /web/native/
+
+# Built by tool/build_ios_native.sh
+/ios/native/
