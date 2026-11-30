@@ -1,5 +1,9 @@
 import 'dart:typed_data';
 
+/// What a peer says about itself. Joining is what its announce means, and asks
+/// to be answered; the others are messages. Values mirror rmobl_ptt_presence.
+enum PttPresence { joining, here, leaving }
+
 /// Something a [PttNode] reports.
 sealed class PttEvent {
   const PttEvent();
@@ -11,10 +15,11 @@ class PttSend extends PttEvent {
   final Uint8List packet;
 }
 
-/// A push-to-talk peer announced itself.
+/// A push-to-talk peer was heard from.
 class PttPeer extends PttEvent {
-  const PttPeer(this.destination);
+  const PttPeer(this.destination, this.presence);
   final Uint8List destination;
+  final PttPresence presence;
 }
 
 /// A link opened by [PttNode.call] is usable.
@@ -47,6 +52,10 @@ abstract interface class PttNode {
   Uint8List get destination;
 
   void announce();
+
+  /// Sends [destination] a message that this peer is here or leaving. Returns
+  /// false while there is no path to it.
+  bool tell(Uint8List destination, PttPresence presence);
 
   /// Opens a link. Returns false while there is no path to [destination].
   bool call(Uint8List destination);

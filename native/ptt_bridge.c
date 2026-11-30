@@ -7,6 +7,28 @@
 
 static const char *const destination_name = "rmobl.ptt";
 
+/* A presence message, encrypted to its recipient: the sender's public key, a
+ * big-endian stamp that only grows, the presence, and the sender's signature
+ * over a context label, the recipient and those three. */
+static const char presence_context[] = "rmobl.ptt presence";
+enum {
+    KEY_AT = 0,
+    STAMP_AT = 64,
+    KIND_AT = 72,
+    SIGNATURE_AT = 73,
+    MESSAGE_SIZE = SIGNATURE_AT + 64,
+    CONTEXT_SIZE = sizeof(presence_context) - 1,
+    SIGNED_SIZE = CONTEXT_SIZE + RMOBL_DESTINATION_SIZE + SIGNATURE_AT,
+    SENDERS = 32,
+    /* Messages are not retried, so their delivery proofs are not awaited. */
+    PROOF_TIMEOUT_MS = 1000
+};
+
+typedef struct sender {
+    uint8_t destination[RMOBL_DESTINATION_SIZE];
+    uint64_t stamp;
+} sender;
+
 enum { INTERFACE_ID = 1, INTERFACE_BITRATE = 10000000, QUEUE_SIZE = 128 };
 
 typedef struct queued_event {
@@ -19,6 +41,11 @@ struct rmobl_ptt {
     rnc_identity identity;
     rnc_node *node;
     uint8_t destination[RMOBL_DESTINATION_SIZE];
+
+    /* The last stamp sent, and the newest accepted from recent senders. */
+    uint64_t sent_stamp;
+    sender senders[SENDERS];
+    size_t next_sender;
 
     /* The one link, or NULL. */
     rnc_link *link;
@@ -123,6 +150,67 @@ static void accept_link(rmobl_ptt *ptt, const rnc_packet *request, uint64_t now_
     }
 }
 
+static void signed_bytes(uint8_t output[SIGNED_SIZE], const uint8_t *recipient,
+                         const uint8_t *message) {
+    memcpy(output, presence_context, CONTEXT_SIZE);
+    memcpy(output + CONTEXT_SIZE, recipient, RMOBL_DESTINATION_SIZE);
+    memcpy(output + CONTEXT_SIZE + RMOBL_DESTINATION_SIZE, message, SIGNATURE_AT);
+}
+
+/* Returns 1 unless a message this new was already accepted from the sender. */
+static int newer(rmobl_ptt *ptt, const uint8_t *destination, uint64_t stamp) {
+    sender *entry;
+    for (size_t i = 0; i < SENDERS; ++i) {
+        entry = &ptt->senders[i];
+        if (memcmp(entry->destination, destination, RMOBL_DESTINATION_SIZE) == 0) {
+            if (stamp <= entry->stamp) {
+                return 0;
+            }
+            entry->stamp = stamp;
+            return 1;
+        }
+    }
+    entry = &ptt->senders[ptt->next_sender];
+    ptt->next_sender = (ptt->next_sender + 1) % SENDERS;
+    memcpy(entry->destination, destination, RMOBL_DESTINATION_SIZE);
+    entry->stamp = stamp;
+    return 1;
+}
+
+static void receive_message(rmobl_ptt *ptt, const rnc_packet *packet, uint64_t now_ms) {
+    uint8_t message[RMOBL_PACKET_CAPACITY], covered[SIGNED_SIZE];
+    uint8_t name_hash[10], from[RMOBL_DESTINATION_SIZE];
+    rnc_identity remote;
+    rnc_route route;
+    uint64_t stamp = 0;
+    size_t size;
+    if (rnc_identity_decrypt(&ptt->identity, packet->data, packet->data_size, message,
+                             sizeof(message), &size) != RNC_OK ||
+        size != MESSAGE_SIZE ||
+        (message[KIND_AT] != RMOBL_PTT_HERE && message[KIND_AT] != RMOBL_PTT_LEAVING) ||
+        rnc_identity_from_public(&remote, message + KEY_AT) != RNC_OK ||
+        rnc_destination_hash(destination_name, &remote, name_hash, from) != RNC_OK) {
+        return;
+    }
+    signed_bytes(covered, ptt->destination, message);
+    if (rnc_identity_verify(&remote, covered, sizeof(covered), message + SIGNATURE_AT) != RNC_OK) {
+        return;
+    }
+    for (int i = STAMP_AT; i < KIND_AT; ++i) {
+        stamp = (stamp << 8) | message[i];
+    }
+    if (!newer(ptt, from, stamp)) {
+        return;
+    }
+    /* Ask for a path now, so that this peer can be answered and called. */
+    if (message[KIND_AT] == RMOBL_PTT_HERE &&
+        rnc_node_lookup(ptt->node, from, now_ms, &route) != RNC_OK) {
+        (void)rnc_node_request_path(ptt->node, from, now_ms);
+    }
+    push(ptt, message[KIND_AT] == RMOBL_PTT_HERE ? RMOBL_PTT_PEER_HERE : RMOBL_PTT_PEER_LEFT,
+         from, sizeof(from));
+}
+
 /* Returns 1 when the node produced an event. */
 static int poll_node(rmobl_ptt *ptt, uint64_t now_ms) {
     rnc_node_event *event = &ptt->node_event;
@@ -144,6 +232,10 @@ static int poll_node(rmobl_ptt *ptt, uint64_t now_ms) {
     } else if (event->type == RNC_NODE_LOCAL) {
         if ((event->packet.flags & 3u) == RNC_LINKREQUEST) {
             accept_link(ptt, &event->packet, now_ms);
+        } else if ((event->packet.flags & 3u) == RNC_DATA &&
+                   ((event->packet.flags >> 2) & 3u) == RNC_SINGLE &&
+                   memcmp(event->packet.destination, ptt->destination, 16) == 0) {
+            receive_message(ptt, &event->packet, now_ms);
         } else if (ptt->link != NULL &&
                    memcmp(event->packet.destination, ptt->link_id, 16) == 0) {
             (void)rnc_link_input(ptt->link, &event->packet, now_ms);
@@ -227,6 +319,44 @@ int rmobl_ptt_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
     }
     pump(ptt, unix_seconds, now_ms);
     return 1;
+}
+
+int rmobl_ptt_tell(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_SIZE],
+                   int presence, uint64_t unix_seconds, uint64_t now_ms) {
+    uint8_t message[MESSAGE_SIZE], covered[SIGNED_SIZE], hash[32];
+    rnc_route route;
+    uint64_t stamp;
+    int sent;
+    if (ptt == NULL || destination == NULL ||
+        (presence != RMOBL_PTT_HERE && presence != RMOBL_PTT_LEAVING)) {
+        return 0;
+    }
+    if (rnc_node_lookup(ptt->node, destination, now_ms, &route) != RNC_OK) {
+        (void)rnc_node_request_path(ptt->node, destination, now_ms);
+        pump(ptt, unix_seconds, now_ms);
+        return 0;
+    }
+    stamp = unix_seconds * 1000u;
+    if (stamp <= ptt->sent_stamp) {
+        stamp = ptt->sent_stamp + 1;
+    }
+    memcpy(message + KEY_AT, ptt->identity.public_key, STAMP_AT - KEY_AT);
+    for (int i = 0; i < KIND_AT - STAMP_AT; ++i) {
+        message[STAMP_AT + i] = (uint8_t)(stamp >> (56 - 8 * i));
+    }
+    message[KIND_AT] = (uint8_t)presence;
+    signed_bytes(covered, destination, message);
+    if (rnc_identity_sign(&ptt->identity, covered, sizeof(covered), message + SIGNATURE_AT) !=
+        RNC_OK) {
+        return 0;
+    }
+    sent = rnc_node_send_single(ptt->node, destination, message, sizeof(message),
+                                PROOF_TIMEOUT_MS, unix_seconds, now_ms, hash) == RNC_OK;
+    if (sent) {
+        ptt->sent_stamp = stamp;
+    }
+    pump(ptt, unix_seconds, now_ms);
+    return sent;
 }
 
 int rmobl_ptt_call(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_SIZE],

@@ -178,6 +178,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         for (final contact in contacts) contact.destination: contact.name,
       };
     });
+    _ptt?.contactNames = _names;
     _ptt?.trust({
       for (final contact in contacts)
         if (contact.autoAccept) contact.destination,

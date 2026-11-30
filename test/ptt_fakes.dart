@@ -20,6 +20,8 @@ Uint8List announceFrom(int id) => Uint8List.fromList([1, id]);
 Uint8List linked(int id) => Uint8List.fromList([2, id]);
 final unlinked = Uint8List.fromList([3]);
 Uint8List incomingFrom(int id) => Uint8List.fromList([5, id]);
+Uint8List hereFrom(int id) => Uint8List.fromList([6, id]);
+Uint8List leavingFrom(int id) => Uint8List.fromList([7, id]);
 Uint8List payload(List<int> bytes) => Uint8List.fromList([4, ...bytes]);
 
 class FakePttNode implements PttNode {
@@ -41,6 +43,16 @@ class FakePttNode implements PttNode {
   @override
   void announce() => _send('announce');
 
+  /// The first byte of each destination told something, and what.
+  final told = <(int, PttPresence)>[];
+
+  @override
+  bool tell(Uint8List destination, PttPresence presence) {
+    told.add((destination.first, presence));
+    _send(presence.name);
+    return true;
+  }
+
   @override
   bool call(Uint8List destination) {
     calls.add(destination.map((b) => b.toRadixString(16)).join());
@@ -50,8 +62,10 @@ class FakePttNode implements PttNode {
   @override
   void hangUp() {
     hangUps++;
-    _send('hangup');
-    if (_hasLink) _events.add(const PttUnlinked());
+    if (_hasLink) {
+      _send('hangup');
+      _events.add(const PttUnlinked());
+    }
     _hasLink = false;
   }
 
@@ -67,7 +81,9 @@ class FakePttNode implements PttNode {
     if (packet[0] == 2 || packet[0] == 5) _hasLink = true;
     if (packet[0] == 3) _hasLink = false;
     _events.add(switch (packet[0]) {
-      1 => PttPeer(destinationOf(packet[1])),
+      1 => PttPeer(destinationOf(packet[1]), PttPresence.joining),
+      6 => PttPeer(destinationOf(packet[1]), PttPresence.here),
+      7 => PttPeer(destinationOf(packet[1]), PttPresence.leaving),
       2 => PttLinked(destinationOf(packet[1])),
       3 => const PttUnlinked(),
       5 => PttIncoming(destinationOf(packet[1])),
