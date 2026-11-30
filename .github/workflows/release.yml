@@ -23,7 +23,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   release:
-    name: Draft GitHub release
+    name: Publish GitHub release
     needs: ci
     runs-on: ubuntu-24.04
     permissions:
@@ -41,7 +41,7 @@ jobs:
           sudo apt-get install -y emscripten
           tool/build_web_native.sh
       - run: flutter build web --wasm --no-web-resources-cdn
-      - name: Create draft release
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -49,5 +49,16 @@ jobs:
           tar -C build/web -czf "$archive" .
           prerelease=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "$archive" --draft --verify-tag \
+          gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag \
             --title "RMobl ${GITHUB_REF_NAME#v}" --generate-notes "${prerelease[@]}"
+
+  # A release published with the workflow token starts no other workflow, so
+  # deploy from here. A prerelease must not replace the live site.
+  pages:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
