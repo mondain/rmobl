@@ -49,6 +49,16 @@ class FakeAudio implements VoiceAudio {
   @override
   Future<void> stopPlayback() async => playing?.complete(false);
 
+  // The loopback only plays whole recordings.
+  @override
+  Future<void> startPlayback() async => throw UnimplementedError();
+
+  @override
+  Future<void> write(Int16List frame) async => throw UnimplementedError();
+
+  @override
+  Future<bool> finishPlayback() async => throw UnimplementedError();
+
   void speak(int value) =>
       microphone!.add(Int16List(voiceFrameSamples)..[0] = value);
 }

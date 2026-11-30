@@ -1,0 +1,206 @@
+/* Two push-to-talk instances joined by a transport node, as through rnsd. */
+#include "ptt_bridge.h"
+
+#include <reticulum_c/rnc_node.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+#define ENDS 3
+#define UNIX_SECONDS 1700000000u
+
+typedef struct end {
+    rmobl_ptt *ptt;
+    uint8_t destination[RMOBL_DESTINATION_SIZE];
+    /* What the instance has reported. */
+    int peers[ENDS], linked, incoming, unlinked, payloads;
+    uint8_t link_peer[RMOBL_DESTINATION_SIZE];
+    uint8_t payload[RMOBL_PACKET_CAPACITY];
+    size_t payload_size;
+} end;
+
+static end ends[ENDS];
+static rnc_node *relay;
+static uint64_t now = 1000;
+
+static rnc_result fixture_random(void *context, uint8_t *output, size_t size) {
+    uint8_t *next = context;
+    for (size_t i = 0; i < size; ++i) {
+        output[i] = (*next)++;
+    }
+    return RNC_OK;
+}
+
+static void to_relay(uint32_t interface_id, const uint8_t *wire, size_t size) {
+    rnc_packet packet;
+    CHECK(rnc_packet_decode(wire, size, &packet) == RNC_OK);
+    /* The relay may reject duplicates and unknown destinations. */
+    (void)rnc_node_input(relay, interface_id, &packet, UNIX_SECONDS, now);
+}
+
+/* Moves packets and records events until nothing is left in flight. */
+static void drain(void) {
+    int moved = 1;
+    while (moved) {
+        moved = 0;
+        for (int i = 0; i < ENDS; ++i) {
+            uint8_t data[RMOBL_PACKET_CAPACITY];
+            size_t size;
+            int type;
+            end *e = &ends[i];
+            while ((type = rmobl_ptt_next(e->ptt, data, sizeof(data), &size)) != RMOBL_PTT_NONE) {
+                moved = 1;
+                if (type == RMOBL_PTT_SEND) {
+                    to_relay((uint32_t)i + 1, data, size);
+                } else if (type == RMOBL_PTT_PEER) {
+                    CHECK(size == RMOBL_DESTINATION_SIZE);
+                    for (int other = 0; other < ENDS; ++other) {
+                        if (memcmp(data, ends[other].destination, size) == 0) {
+                            e->peers[other]++;
+                        }
+                    }
+                } else if (type == RMOBL_PTT_LINKED || type == RMOBL_PTT_INCOMING) {
+                    CHECK(size == RMOBL_DESTINATION_SIZE);
+                    if (type == RMOBL_PTT_LINKED) {
+                        e->linked++;
+                    } else {
+                        e->incoming++;
+                    }
+                    memcpy(e->link_peer, data, size);
+                } else if (type == RMOBL_PTT_UNLINKED) {
+                    e->unlinked++;
+                } else {
+                    CHECK(type == RMOBL_PTT_PAYLOAD);
+                    e->payloads++;
+                    e->payload_size = size;
+                    memcpy(e->payload, data, size);
+                }
+            }
+        }
+        rnc_node_event event;
+        while (rnc_node_poll(relay, &event) == RNC_OK) {
+            if (event.type != RNC_NODE_SEND) {
+                continue;
+            }
+            uint8_t wire[RNC_MAX_FRAME];
+            size_t size;
+            CHECK(rnc_packet_encode(&event.packet, wire, sizeof(wire), &size) == RNC_OK);
+            CHECK(event.interface_id >= 1 && event.interface_id <= ENDS);
+            moved = 1;
+            (void)rmobl_ptt_input(ends[event.interface_id - 1].ptt, wire, size,
+                                  UNIX_SECONDS, now);
+        }
+    }
+}
+
+static void run(uint64_t milliseconds) {
+    for (uint64_t passed = 0; passed < milliseconds; passed += 100) {
+        now += 100;
+        CHECK(rnc_node_tick(relay, UNIX_SECONDS, now) == RNC_OK);
+        for (int i = 0; i < ENDS; ++i) {
+            CHECK(rmobl_ptt_tick(ends[i].ptt, UNIX_SECONDS, now) == 1);
+        }
+        drain();
+    }
+}
+
+static void talk(int from, int to, const char *text) {
+    const int before = ends[to].payloads;
+    CHECK(rmobl_ptt_send(ends[from].ptt, (const uint8_t *)text, strlen(text),
+                         UNIX_SECONDS, now) == 1);
+    run(500);
+    CHECK(ends[to].payloads == before + 1);
+    CHECK(ends[to].payload_size == strlen(text));
+    CHECK(memcmp(ends[to].payload, text, strlen(text)) == 0);
+}
+
+int main(void) {
+    enum { ALICE, BOB, CAROL };
+    uint8_t random_state = 7;
+    rnc_identity transport;
+    CHECK(rnc_identity_generate(&transport, fixture_random, &random_state) == RNC_OK);
+    relay = rnc_node_new(&transport, 1, fixture_random, &random_state);
+    CHECK(relay != NULL);
+    for (int i = 0; i < ENDS; ++i) {
+        CHECK(rnc_node_add_interface(relay, (uint32_t)i + 1, 10000000) == RNC_OK);
+        ends[i].ptt = rmobl_ptt_create(NULL);
+        CHECK(ends[i].ptt != NULL);
+        CHECK(rmobl_ptt_destination(ends[i].ptt, ends[i].destination) == 1);
+    }
+    CHECK(memcmp(ends[ALICE].destination, ends[BOB].destination, RMOBL_DESTINATION_SIZE) != 0);
+
+    /* A saved key gives the same destination every time. */
+    uint8_t key[RMOBL_PTT_KEY_SIZE], other_key[RMOBL_PTT_KEY_SIZE];
+    uint8_t first[RMOBL_DESTINATION_SIZE], second[RMOBL_DESTINATION_SIZE];
+    CHECK(rmobl_ptt_new_key(key) == 1 && rmobl_ptt_new_key(other_key) == 1);
+    CHECK(memcmp(key, other_key, sizeof(key)) != 0);
+    rmobl_ptt *saved = rmobl_ptt_create(key);
+    CHECK(saved != NULL && rmobl_ptt_destination(saved, first) == 1);
+    rmobl_ptt_free(saved);
+    saved = rmobl_ptt_create(key);
+    CHECK(saved != NULL && rmobl_ptt_destination(saved, second) == 1);
+    rmobl_ptt_free(saved);
+    CHECK(memcmp(first, second, sizeof(first)) == 0);
+    CHECK(memcmp(first, ends[ALICE].destination, sizeof(first)) != 0);
+
+    /* An unheard destination cannot be called, and nothing can be sent. */
+    CHECK(rmobl_ptt_call(ends[ALICE].ptt, ends[BOB].destination, UNIX_SECONDS, now) == 0);
+    CHECK(rmobl_ptt_send(ends[ALICE].ptt, (const uint8_t *)"x", 1, UNIX_SECONDS, now) == 0);
+    run(1000);
+
+    for (int i = 0; i < ENDS; ++i) {
+        CHECK(rmobl_ptt_announce(ends[i].ptt, UNIX_SECONDS, now) == 1);
+        run(2000);
+    }
+    run(10000);
+    CHECK(ends[ALICE].peers[BOB] > 0 && ends[BOB].peers[ALICE] > 0);
+    CHECK(ends[ALICE].peers[ALICE] == 0);
+
+    CHECK(rmobl_ptt_call(ends[ALICE].ptt, ends[BOB].destination, UNIX_SECONDS, now) == 1);
+    run(2000);
+    CHECK(ends[ALICE].linked == 1 && ends[ALICE].incoming == 0);
+    CHECK(ends[BOB].incoming == 1 && ends[BOB].linked == 0);
+    CHECK(memcmp(ends[ALICE].link_peer, ends[BOB].destination, RMOBL_DESTINATION_SIZE) == 0);
+    CHECK(memcmp(ends[BOB].link_peer, ends[ALICE].destination, RMOBL_DESTINATION_SIZE) == 0);
+
+    talk(ALICE, BOB, "from alice");
+    talk(BOB, ALICE, "from bob");
+
+    /* A busy peer keeps its link; the new caller does not get one. */
+    CHECK(rmobl_ptt_call(ends[CAROL].ptt, ends[BOB].destination, UNIX_SECONDS, now) == 1);
+    run(40000);
+    CHECK(ends[CAROL].linked == 0 && ends[CAROL].unlinked == 1);
+    CHECK(ends[BOB].incoming == 1 && ends[BOB].unlinked == 0);
+    talk(ALICE, BOB, "still linked");
+
+    /* An idle link stays up through keepalives. */
+    run(1200000);
+    CHECK(ends[ALICE].unlinked == 0 && ends[BOB].unlinked == 0);
+    talk(BOB, ALICE, "after idling");
+
+    CHECK(rmobl_ptt_hang_up(ends[ALICE].ptt, UNIX_SECONDS, now) == 1);
+    run(2000);
+    CHECK(ends[ALICE].unlinked == 1 && ends[BOB].unlinked == 1);
+    CHECK(rmobl_ptt_send(ends[BOB].ptt, (const uint8_t *)"x", 1, UNIX_SECONDS, now) == 0);
+
+    /* The next caller is accepted. */
+    CHECK(rmobl_ptt_call(ends[CAROL].ptt, ends[BOB].destination, UNIX_SECONDS, now) == 1);
+    run(2000);
+    CHECK(ends[CAROL].linked == 1 && ends[BOB].incoming == 2);
+    talk(CAROL, BOB, "from carol");
+
+    for (int i = 0; i < ENDS; ++i) {
+        rmobl_ptt_free(ends[i].ptt);
+    }
+    rnc_node_free(relay);
+    rnc_identity_clear(&transport);
+    return EXIT_SUCCESS;
+}

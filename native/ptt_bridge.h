@@ -1,0 +1,60 @@
+#ifndef RMOBL_PTT_BRIDGE_H
+#define RMOBL_PTT_BRIDGE_H
+
+#include "node_bridge.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Push-to-talk over one Reticulum interface: announces for the "rmobl.ptt"
+ * destination and a single encrypted link to one peer at a time. It owns no I/O
+ * or clock. The host feeds received packets and ticks, then drains events until
+ * RMOBL_PTT_NONE. Times are Unix seconds and monotonic milliseconds. Calls on
+ * one instance must be serialized. */
+typedef struct rmobl_ptt rmobl_ptt;
+
+#define RMOBL_PTT_PAYLOAD_CAPACITY 400
+#define RMOBL_PTT_KEY_SIZE 64
+
+enum rmobl_ptt_event {
+    RMOBL_PTT_NONE = 0,
+    RMOBL_PTT_SEND,     /* data: a packet to write to the interface */
+    RMOBL_PTT_PEER,     /* data: the destination of an announced peer */
+    RMOBL_PTT_LINKED,   /* data: the destination of a peer that answered a call */
+    RMOBL_PTT_UNLINKED, /* no data */
+    RMOBL_PTT_PAYLOAD,  /* data: bytes the peer sent over the link */
+    RMOBL_PTT_INCOMING  /* data: the destination of a peer that called */
+};
+
+/* Writes a new private identity for the host to keep. */
+RMOBL_NODE_API int rmobl_ptt_new_key(uint8_t key[RMOBL_PTT_KEY_SIZE]);
+/* Creates an instance with the identity in key, or with a new one, held only in
+ * memory, when key is NULL. */
+RMOBL_NODE_API rmobl_ptt *rmobl_ptt_create(const uint8_t *key);
+RMOBL_NODE_API void rmobl_ptt_free(rmobl_ptt *ptt);
+RMOBL_NODE_API int rmobl_ptt_destination(const rmobl_ptt *ptt,
+    uint8_t destination[RMOBL_DESTINATION_SIZE]);
+
+/* The functions below return 1 on success and 0 otherwise. */
+RMOBL_NODE_API int rmobl_ptt_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms);
+/* Opens a link to a destination, replacing any other. Returns 0 and asks the
+ * network for a path when the peer has not been heard. */
+RMOBL_NODE_API int rmobl_ptt_call(rmobl_ptt *ptt,
+    const uint8_t destination[RMOBL_DESTINATION_SIZE], uint64_t unix_seconds, uint64_t now_ms);
+RMOBL_NODE_API int rmobl_ptt_hang_up(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms);
+RMOBL_NODE_API int rmobl_ptt_send(rmobl_ptt *ptt, const uint8_t *payload, size_t size,
+    uint64_t unix_seconds, uint64_t now_ms);
+RMOBL_NODE_API int rmobl_ptt_input(rmobl_ptt *ptt, const uint8_t *packet, size_t size,
+    uint64_t unix_seconds, uint64_t now_ms);
+RMOBL_NODE_API int rmobl_ptt_tick(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms);
+
+/* Takes the oldest event and returns its type. data needs
+ * RMOBL_PACKET_CAPACITY bytes. */
+RMOBL_NODE_API int rmobl_ptt_next(rmobl_ptt *ptt, uint8_t *data, size_t capacity, size_t *size);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

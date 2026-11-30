@@ -1,0 +1,219 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:rmobl/audio/voice_audio.dart';
+import 'package:rmobl/audio/voice_codec.dart';
+import 'package:rmobl/network/packet_transport.dart';
+import 'package:rmobl/ptt/ptt_identity.dart';
+import 'package:rmobl/ptt/ptt_node.dart';
+import 'package:rmobl/ptt/ptt_session.dart';
+
+const local = 0x11;
+const peer = 0x22;
+final localHex = '11' * 16;
+final peerHex = '22' * 16;
+
+Uint8List destinationOf(int id) => Uint8List(16)..fillRange(0, 16, id);
+
+// What the fake network delivers; FakePttNode turns each into an event.
+Uint8List announceFrom(int id) => Uint8List.fromList([1, id]);
+Uint8List linked(int id) => Uint8List.fromList([2, id]);
+final unlinked = Uint8List.fromList([3]);
+Uint8List incomingFrom(int id) => Uint8List.fromList([5, id]);
+Uint8List payload(List<int> bytes) => Uint8List.fromList([4, ...bytes]);
+
+class FakePttNode implements PttNode {
+  final _events = <PttEvent>[];
+  final calls = <String>[];
+  final payloads = <List<int>>[];
+  bool reachable = true;
+  bool closed = false;
+  bool _hasLink = false;
+  int hangUps = 0;
+  int ticks = 0;
+
+  void _send(String what) =>
+      _events.add(PttSend(Uint8List.fromList(what.codeUnits)));
+
+  @override
+  Uint8List get destination => destinationOf(local);
+
+  @override
+  void announce() => _send('announce');
+
+  @override
+  bool call(Uint8List destination) {
+    calls.add(destination.map((b) => b.toRadixString(16)).join());
+    return reachable;
+  }
+
+  @override
+  void hangUp() {
+    hangUps++;
+    _send('hangup');
+    if (_hasLink) _events.add(const PttUnlinked());
+    _hasLink = false;
+  }
+
+  @override
+  bool send(Uint8List payload) {
+    payloads.add(payload.toList());
+    _send('payload');
+    return true;
+  }
+
+  @override
+  void input(Uint8List packet) {
+    if (packet[0] == 2 || packet[0] == 5) _hasLink = true;
+    if (packet[0] == 3) _hasLink = false;
+    _events.add(switch (packet[0]) {
+      1 => PttPeer(destinationOf(packet[1])),
+      2 => PttLinked(destinationOf(packet[1])),
+      3 => const PttUnlinked(),
+      5 => PttIncoming(destinationOf(packet[1])),
+      _ => PttPayload(packet.sublist(1)),
+    });
+  }
+
+  @override
+  void tick() => ticks++;
+
+  @override
+  PttEvent? next() => _events.isEmpty ? null : _events.removeAt(0);
+
+  @override
+  void close() => closed = true;
+}
+
+class FakeTransport implements PacketTransport {
+  // Broadcast, so that a session can connect to it again.
+  final incoming = StreamController<Uint8List>.broadcast(sync: true);
+  final sent = <Uint8List>[];
+  bool closed = false;
+
+  List<String> get sentText => [for (final p in sent) String.fromCharCodes(p)];
+
+  @override
+  Stream<Uint8List> get packets => incoming.stream;
+
+  @override
+  void send(Uint8List packet) => sent.add(packet);
+
+  @override
+  Future<void> close() async => closed = true;
+
+  void deliver(Uint8List packet) => incoming.add(packet);
+}
+
+class StreamingAudio implements VoiceAudio {
+  bool permitted = true;
+  int captures = 0;
+  bool capturing = false;
+  int started = 0;
+  int finished = 0;
+  int stopped = 0;
+  final heard = <int>[];
+  StreamController<Int16List>? _microphone;
+
+  @override
+  Future<bool> hasMicrophonePermission() async => permitted;
+
+  @override
+  Future<bool> requestMicrophonePermission() async => permitted = true;
+
+  @override
+  Stream<Int16List> capture() {
+    final controller = StreamController<Int16List>(
+      sync: true,
+      onListen: () {
+        captures++;
+        capturing = true;
+      },
+      onCancel: () => capturing = false,
+    );
+    _microphone = controller;
+    return controller.stream;
+  }
+
+  void speak(int value) =>
+      _microphone!.add(Int16List(voiceFrameSamples)..[0] = value);
+
+  @override
+  Future<void> startPlayback() async => started++;
+
+  @override
+  Future<void> write(Int16List frame) async => heard.add(frame[0]);
+
+  @override
+  Future<bool> finishPlayback() async {
+    finished++;
+    return true;
+  }
+
+  @override
+  Future<void> stopPlayback() async => stopped++;
+
+  @override
+  Future<bool> play(List<Int16List> frames) async => true;
+}
+
+/// Keeps only the first sample of each frame.
+class FirstSampleCodec implements VoiceCodec {
+  @override
+  Uint8List encode(Int16List frame) => Uint8List.fromList([frame[0]]);
+
+  @override
+  Int16List decode(Uint8List packet) =>
+      Int16List(voiceFrameSamples)..[0] = packet[0];
+
+  @override
+  void close() {}
+}
+
+class MemorySecretStore implements SecretStore {
+  Uint8List? saved;
+  bool failing = false;
+  bool readOnly = false;
+  int writes = 0;
+  String? copied;
+
+  @override
+  Future<Uint8List?> read() async {
+    if (failing) throw StateError('unreadable');
+    return saved;
+  }
+
+  @override
+  Future<void> write(Uint8List secret) async {
+    if (readOnly) throw StateError('read only');
+    writes++;
+    saved = secret;
+  }
+
+  @override
+  Future<void> copy(String text) async => copied = text;
+}
+
+class PttHarness {
+  final node = FakePttNode();
+  final identity = Uint8List.fromList(List.generate(64, (i) => i));
+  late final store = MemorySecretStore()..saved = identity;
+  Uint8List? usedIdentity;
+  final transport = FakeTransport();
+  final audio = StreamingAudio();
+  String? address;
+
+  late final session = PttSession(
+    identity: PttIdentity(store, () => Uint8List(64)),
+    createNode: (identity) {
+      usedIdentity = identity;
+      return node;
+    },
+    connect: (host, port) async {
+      address = '$host:$port';
+      return transport;
+    },
+    audio: audio,
+    createCodec: FirstSampleCodec.new,
+  );
+}

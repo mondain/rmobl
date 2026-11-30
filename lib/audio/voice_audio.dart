@@ -19,6 +19,14 @@ abstract interface class VoiceAudio {
   /// Plays [frames]. Returns false if playback was stopped early.
   Future<bool> play(List<Int16List> frames);
 
+  /// Starts playing audio that arrives over time, replacing any playback.
+  Future<void> startPlayback();
+
+  Future<void> write(Int16List frame);
+
+  /// Plays out what was written. Returns false if playback was stopped early.
+  Future<bool> finishPlayback();
+
   Future<void> stopPlayback();
 }
 
@@ -44,12 +52,23 @@ class AndroidVoiceAudio implements VoiceAudio {
 
   @override
   Future<bool> play(List<Int16List> frames) async {
-    await _methods.invokeMethod<void>('playbackStart');
+    await startPlayback();
     for (final frame in frames) {
-      await _methods.invokeMethod<void>('playbackWrite', pcmToBytes(frame));
+      await write(frame);
     }
-    return await _methods.invokeMethod<bool>('playbackFinish') ?? false;
+    return finishPlayback();
   }
+
+  @override
+  Future<void> startPlayback() => _methods.invokeMethod<void>('playbackStart');
+
+  @override
+  Future<void> write(Int16List frame) =>
+      _methods.invokeMethod<void>('playbackWrite', pcmToBytes(frame));
+
+  @override
+  Future<bool> finishPlayback() async =>
+      await _methods.invokeMethod<bool>('playbackFinish') ?? false;
 
   @override
   Future<void> stopPlayback() => _methods.invokeMethod<void>('playbackStop');

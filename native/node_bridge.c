@@ -1,4 +1,5 @@
 #include "node_bridge.h"
+#include "node_random.h"
 
 #include <reticulum_c/rnc.h>
 #include <stdlib.h>
@@ -11,7 +12,7 @@ static const char *const destination_name = "rmobl.node";
 static rnc_identity identity;
 static int started;
 
-static rnc_result system_random(void *context, uint8_t *output, size_t size) {
+rnc_result rmobl_random(void *context, uint8_t *output, size_t size) {
     (void)context;
 #if defined(__ANDROID__)
     arc4random_buf(output, size);
@@ -31,7 +32,7 @@ static rnc_result system_random(void *context, uint8_t *output, size_t size) {
 
 int rmobl_node_start(void) {
     rnc_identity_clear(&identity);
-    started = rnc_identity_generate(&identity, system_random, NULL) == RNC_OK;
+    started = rnc_identity_generate(&identity, rmobl_random, NULL) == RNC_OK;
     return started;
 }
 
@@ -46,7 +47,7 @@ size_t rmobl_node_announce(uint32_t unix_seconds, uint8_t *packet, size_t capaci
     size_t written = 0;
     if (!started || packet == NULL ||
         rnc_announce_create(&identity, destination_name, NULL, 0, unix_seconds,
-                            system_random, NULL, &announce) != RNC_OK ||
+                            rmobl_random, NULL, &announce) != RNC_OK ||
         rnc_packet_encode(&announce, packet, capacity, &written) != RNC_OK) {
         return 0;
     }

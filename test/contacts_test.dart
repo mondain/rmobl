@@ -35,6 +35,40 @@ void main() {
     expect(await reopened.read(), isEmpty);
   });
 
+  test('automatic acceptance is off unless saved with a contact', () async {
+    await store.write([
+      Contact(name: 'Alex', destination: destination),
+      Contact(name: 'Sam', destination: newDestination, autoAccept: true),
+    ]);
+
+    expect(
+      [for (final contact in await store.read()) contact.autoAccept],
+      [false, true],
+    );
+  });
+
+  testWidgets('without live calls, editing keeps automatic acceptance', (
+    tester,
+  ) async {
+    final store = _MemoryContactsStore();
+    await store.write([
+      Contact(name: 'Alex', destination: destination, autoAccept: true),
+    ]);
+    await tester.pumpWidget(RmoblApp(contactsStore: store));
+    await tester.tap(find.byTooltip('Contacts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Manage Alex'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Accept calls automatically'), findsNothing);
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect((await store.read()).single.autoAccept, isTrue);
+  });
+
   testWidgets('create, edit, select and delete a contact', (tester) async {
     final store = _MemoryContactsStore();
     await tester.pumpWidget(RmoblApp(contactsStore: store));
