@@ -82,6 +82,9 @@ replacing the address with that computer's, and start `rnsd`:
     announce_rate_target = 1
 ```
 
+The button at the end of the destination box chooses a saved contact, and the
+box shows the contact's name when the destination is one.
+
 On each device, select **Push to talk**, enter the host and port, and select
 **Connect**. The other device appears in the list once it connects. Tap it.
 The other device shows your destination with **Accept** and **Decline**; once
