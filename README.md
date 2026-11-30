@@ -1,0 +1,117 @@
+# RMobl
+
+Android, iOS, and web voice app scaffold for Reticulum. The Flutter preview has
+a main screen with a Reticulum destination field, a full-duplex call mode,
+and a half-duplex push-to-talk mode. Both modes simulate session state locally.
+The app currently uses no microphone, playback, or network access.
+
+## Run the preview
+
+Use Flutter 3.47 with Dart 3.13. Set up the Android SDK and JDK for Android,
+or Xcode on macOS for iOS. Start an emulator or simulator, or connect a
+device, then run:
+
+```sh
+flutter pub get
+flutter run
+```
+
+Enter a 32-character Reticulum destination such as
+0123456789abcdef0123456789abcdef. Select Call to start and end a demo call
+or select Push to talk and hold the talk button. Releasing or cancelling
+the press, or leaving the foreground, ends the demo transmission.
+
+Open **Contacts** to save a name and Reticulum destination on this device.
+Tap a contact to use its address on the main screen. Use the contact’s
+menu to edit or delete it. Use **Appearance** to choose System, Light, or
+Dark. The app remembers your selection on the device or in the browser.
+**About RMobl** shows the app description and open-source licenses.
+
+```sh
+flutter analyze
+flutter test
+flutter build apk --debug
+flutter build ios --simulator
+```
+
+The iOS build command requires macOS and Xcode.
+
+## WebAssembly preview
+
+Use a browser that supports Flutter’s WebAssembly renderer to run the
+same preview on the web:
+
+```sh
+flutter run -d chrome --wasm
+flutter build web --wasm --no-web-resources-cdn
+```
+
+Serve all of `build/web/` over HTTP or HTTPS, with `.wasm` responses served
+as `application/wasm`. For deployment under a subpath, pass
+`--base-href /your-path/` when building. Flutter includes a JavaScript
+fallback for browsers that cannot run the Wasm build. See the
+[Flutter WebAssembly deployment guide](https://docs.flutter.dev/platform-integration/web/wasm)
+for browser and server details.
+
+Web contacts and appearance preferences are saved in the browser’s local
+storage for the current site. The Flutter web build runs the preview.
+The native codec and transport have a separate WebAssembly test build.
+
+## Native Opus and Reticulum-C
+
+The CMake project pins Reticulum-C v0.9.2 and libopus 1.6.1. Opus is the
+default codec choice for calls and push-to-talk. It uses mono 20 ms frames
+at 16 kb/s wideband by default, with a 12 kb/s narrowband profile for
+constrained links. Codec2 remains a candidate for a future low-airtime
+radio profile.
+
+The native tests cover Opus encoding and decoding and pass synthetic
+audio in both directions over an encrypted Reticulum-C link. Linux and
+standalone WebAssembly tests passed, and the Android native libraries
+built for ARM64 and x86-64. The Flutter app still needs codec bindings,
+live audio I/O, and LXST call signaling. See the
+[Sideband interoperability notes](docs/sideband-interop.md) for the
+compatibility target and acceptance tests.
+
+With Git, a C compiler, and CMake 3.22 or newer:
+
+```sh
+cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/native
+ctest --test-dir build/native --output-on-failure
+```
+
+CMake normally fetches both dependencies. For an offline build, add the
+source overrides to the configure command. Use Reticulum-C commit
+`744f1032c2b90820e6254501b9e7269dbe2b08da` and the extracted Opus 1.6.1
+release archive. [Opus release and checksum](https://opus-codec.org/release/stable/2026/01/14/libopus-1_6_1.html)
+
+```sh
+cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Debug \
+  -DFETCHCONTENT_SOURCE_DIR_RETICULUM_C=/path/to/reticulum-c \
+  -DFETCHCONTENT_SOURCE_DIR_OPUS=/path/to/opus-1.6.1
+```
+
+Use `-DRMOBL_BUILD_OPUS=OFF` for a Reticulum-C-only build.
+
+For the standalone Android libraries, configure with the NDK toolchain:
+
+```sh
+cmake -S native -B build/native-android-arm64 \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build/native-android-arm64
+```
+
+For an x86-64 build, use `-DANDROID_ABI=x86_64` and a separate build
+directory. Each build emits `librmobl_opus.so` and `librmobl_reticulum.so`.
+
+With Emscripten and Node, the codec and encrypted-link smoke tests can also
+run as standalone WebAssembly executables:
+
+```sh
+emcmake cmake -S native -B build/native-wasm -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/native-wasm
+ctest --test-dir build/native-wasm --output-on-failure
+```

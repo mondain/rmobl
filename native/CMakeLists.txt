@@ -1,0 +1,89 @@
+cmake_minimum_required(VERSION 3.22)
+project(rmobl_native LANGUAGES C)
+
+include(CTest)
+include(FetchContent)
+
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+
+option(RMOBL_BUILD_OPUS "Build the RMobl voice codec" ON)
+
+# The mobile bridge needs the protocol core. Platform code will supply I/O.
+set(BUILD_SHARED_LIBS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(RNC_CRYPTO portable CACHE STRING "" FORCE)
+set(RNC_BUILD_HOST OFF CACHE BOOL "" FORCE)
+set(RNC_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(RNC_COMPRESSION OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(reticulum_c
+    GIT_REPOSITORY https://github.com/mondain/reticulum-c.git
+    GIT_TAG 744f1032c2b90820e6254501b9e7269dbe2b08da # v0.9.2
+)
+# Build RMobl smoke tests without compiling dependency test suites.
+set(rmobl_build_testing "${BUILD_TESTING}")
+set(BUILD_TESTING OFF)
+FetchContent_MakeAvailable(reticulum_c)
+if(RMOBL_BUILD_OPUS)
+    if(EMSCRIPTEN)
+        # Use the portable C path when the toolchain reports host CPU features.
+        set(OPUS_DISABLE_INTRINSICS ON)
+        # Older Emscripten sysroots accept the compiler flag but lack its runtime.
+        if(CMAKE_C_COMPILER_VERSION VERSION_LESS 16)
+            set(OPUS_STACK_PROTECTOR OFF)
+        endif()
+    endif()
+    FetchContent_Declare(opus
+        URL https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+        URL_HASH SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    )
+    FetchContent_MakeAvailable(opus)
+endif()
+set(BUILD_TESTING "${rmobl_build_testing}")
+
+if(ANDROID)
+    set(rmobl_library_type SHARED)
+else()
+    set(rmobl_library_type STATIC)
+endif()
+
+add_library(rmobl_reticulum ${rmobl_library_type} reticulum_bridge.c)
+target_compile_features(rmobl_reticulum PRIVATE c_std_11)
+target_include_directories(rmobl_reticulum PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(rmobl_reticulum PRIVATE reticulum_c::reticulum_c)
+
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(reticulum_smoke reticulum_smoke.c)
+    target_link_libraries(reticulum_smoke PRIVATE rmobl_reticulum)
+    add_test(NAME reticulum_smoke COMMAND reticulum_smoke)
+endif()
+
+if(RMOBL_BUILD_OPUS)
+    add_library(rmobl_opus ${rmobl_library_type} opus_codec.c)
+    target_compile_features(rmobl_opus PRIVATE c_std_11)
+    target_include_directories(rmobl_opus PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(rmobl_opus PRIVATE Opus::opus)
+    if(ANDROID)
+        # Export only the rmobl_ API so the bundled libopus cannot clash with another copy.
+        target_link_options(rmobl_opus PRIVATE "-Wl,--exclude-libs,ALL")
+    endif()
+
+    if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
+        add_executable(opus_smoke opus_smoke.c)
+        target_link_libraries(opus_smoke PRIVATE rmobl_opus Opus::opus)
+        add_test(NAME opus_smoke COMMAND opus_smoke)
+
+        add_executable(opus_link_smoke opus_link_smoke.c)
+        target_link_libraries(opus_link_smoke PRIVATE rmobl_opus reticulum_c::reticulum_c)
+        add_test(NAME opus_link_smoke COMMAND opus_link_smoke)
+
+        if(EMSCRIPTEN)
+            # Run the standalone smoke executables directly with Node.
+            target_link_options(opus_smoke PRIVATE "-sWASM_ASYNC_COMPILATION=0")
+            target_link_options(opus_link_smoke PRIVATE "-sWASM_ASYNC_COMPILATION=0")
+        endif()
+    endif()
+endif()
