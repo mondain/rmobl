@@ -57,6 +57,27 @@ Web contacts and appearance preferences are saved in the browser’s local
 storage for the current site. The Flutter web build runs the preview.
 The native codec and transport have a separate WebAssembly test build.
 
+## Versioning and releases
+
+The `version` line in `pubspec.yaml` is the only place the app version is
+set, as `MAJOR.MINOR.PATCH+BUILD`. Flutter passes it to Android, iOS, and
+web, and **About RMobl** shows it. Increase `BUILD` for every release,
+since Android and iOS require a higher build number for an upgrade.
+
+To release, merge the version change into `main`, then tag that commit
+with `v` followed by the version without the build number:
+
+```sh
+git tag -a v0.1.0 -m "RMobl 0.1.0"
+git push origin v0.1.0
+```
+
+The release workflow checks that the tag matches `pubspec.yaml`, runs the
+CI tests, and creates a draft GitHub release with the web build attached.
+Review the draft and publish it. A version with a suffix, such as
+`0.2.0-rc.1`, is marked as a prerelease. Android and iOS packages are not
+attached because release signing is not set up.
+
 ## Native Opus and Reticulum-C
 
 The CMake project pins Reticulum-C v0.9.2 and libopus 1.6.1. Opus is the

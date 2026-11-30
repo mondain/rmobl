@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rmobl/main.dart';
 
 void main() {
   testWidgets('About opens the app information and licenses', (tester) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'RMobl',
+      packageName: 'org.gregoire.rmobl',
+      version: '1.2.3',
+      buildNumber: '45',
+      buildSignature: '',
+    );
     await tester.pumpWidget(const RmoblApp());
     await tester.tap(find.byTooltip('About RMobl'));
     await tester.pumpAndSettle();
 
     expect(find.byType(AboutDialog), findsOneWidget);
+    expect(find.text('1.2.3 (45)'), findsOneWidget);
     expect(
       find.text('Voice calls and push-to-talk over Reticulum.'),
       findsOneWidget,
