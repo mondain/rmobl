@@ -1,9 +1,9 @@
 # Sideband voice interoperability
 
-RMobl’s first interoperability target is stock Sideband 2.0.1. That
-release advertises full-duplex LXST telephony and direct half-duplex
-push-to-talk. RMobl uses Reticulum-C for the underlying transport and
-libopus for raw audio packets.
+RMobl’s first interoperability target is stock [Sideband](https://github.com/markqvist/Sideband) 2.0.1. That
+release advertises full-duplex [LXST](https://github.com/markqvist/LXST) telephony and direct half-duplex
+push-to-talk. RMobl uses [Reticulum-C](https://github.com/mondain/reticulum-c) for the underlying transport and
+[libopus](https://github.com/xiph/opus) for raw audio packets.
 [Sideband 2.0.1 release notes](https://github.com/markqvist/Sideband/releases/tag/2.0.1)
 
 ## Implementation inputs
@@ -20,7 +20,7 @@ and LXST implementation source out of the adapter’s inputs.
 | Check | Result |
 | --- | --- |
 | Linux Debug | Three smoke tests passed. |
-| Standalone WebAssembly with Emscripten and Node | The Opus codec and encrypted-link smoke tests passed. |
+| Standalone WebAssembly with [Emscripten](https://github.com/emscripten-core/emscripten) and [Node](https://github.com/nodejs/node) | The Opus codec and encrypted-link smoke tests passed. |
 | Android NDK | The native libraries built for ARM64 and x86-64. |
 | Live Sideband 2.0.1 | Pending. The development sandbox blocked the sockets needed to run a stock peer. |
 
@@ -28,7 +28,7 @@ and LXST implementation source out of the adapter’s inputs.
 - `opus_smoke` covers mono 20 ms encode/decode for both profiles,
   packet-loss concealment, and decoding a packet containing 120 ms of
   audio. [RFC 6716, section 2.1](https://www.rfc-editor.org/rfc/rfc6716.html#section-2.1)
-- `opus_link_smoke` serializes encrypted Reticulum packets, recovers
+- `opus_link_smoke` serializes encrypted [Reticulum](https://github.com/markqvist/Reticulum) packets, recovers
   the Opus bytes in both directions, decodes them to PCM, and verifies
   link teardown. It uses synthetic audio and a fixture-only packet context.
 
