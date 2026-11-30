@@ -4,7 +4,9 @@ Android, iOS, and web voice app scaffold for
 [Reticulum](https://github.com/markqvist/Reticulum). The Flutter preview has
 a main screen with a Reticulum destination field, a full-duplex call mode,
 and a half-duplex push-to-talk mode. Both modes simulate session state locally.
-The app currently uses no microphone, playback, or network access. The
+Calls use no microphone, playback, or network access. The web app can also
+exchange Reticulum announces through a USB radio (see
+[Web radio](#web-radio)). The
 Android app packages the native Reticulum-C and Opus libraries, and
 **About RMobl** reports whether they work on the device.
 
@@ -56,9 +58,14 @@ Use a browser that supports Flutter’s WebAssembly renderer to run the
 same preview on the web:
 
 ```sh
+tool/build_web_native.sh
 flutter run -d chrome --wasm
 flutter build web --wasm --no-web-resources-cdn
 ```
+
+The first command compiles Reticulum-C into `web/native/` and needs
+[Emscripten](https://github.com/emscripten-core/emscripten), CMake, Git, and
+Node. Without it the app still runs, but the radio cannot connect.
 
 Serve all of `build/web/` over HTTP or HTTPS, with `.wasm` responses served
 as `application/wasm`. For deployment under a subpath, pass
@@ -68,8 +75,25 @@ fallback for browsers that cannot run the Wasm build. See the
 for browser and server details.
 
 Web contacts and appearance preferences are saved in the browser’s local
-storage for the current site. The Flutter web build runs the preview.
-The native codec and transport have a separate WebAssembly test build.
+storage for the current site. The native codec and transport also have a
+separate WebAssembly test build.
+
+## Web radio
+
+In browsers with Web Serial, such as desktop Chrome and Edge, the **Radio**
+button connects to an RNode on USB (firmware 1.52 or newer). The page must
+be served over HTTPS or from localhost.
+
+Enter the frequency, bandwidth, spreading factor, coding rate, and transmit
+power. There are no defaults, so use only values you are allowed to transmit
+with where you are, and observe any duty cycle limit. **Connect** turns the
+radio on to receive. Nothing is transmitted until you select **Send
+announce**. Announces with a valid signature are listed with their
+destination and signal figures. Leaving the screen turns the radio off.
+
+Each session uses a new identity and the destination name `rmobl.node`.
+This first version exchanges announces only: no links, messages, or voice.
+Common LoRa settings carry less than the Opus profiles need.
 
 ## Versioning and releases
 

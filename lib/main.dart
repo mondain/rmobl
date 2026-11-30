@@ -9,6 +9,8 @@ import 'contacts/contacts_screen.dart';
 import 'contacts/contacts_store.dart';
 import 'native/native_check.dart';
 import 'native_licenses.dart';
+import 'radio/radio_platform.dart';
+import 'radio/radio_screen.dart';
 import 'storage/app_storage.dart';
 import 'storage/file_app_storage.dart'
     if (dart.library.js_interop) 'storage/web_app_storage.dart';
@@ -16,7 +18,7 @@ import 'voice_session.dart';
 
 void main() {
   registerNativeLicenses();
-  runApp(const RmoblApp());
+  runApp(RmoblApp(radio: defaultRadioPlatform()));
 }
 
 class RmoblApp extends StatefulWidget {
@@ -24,12 +26,14 @@ class RmoblApp extends StatefulWidget {
     this.contactsStore,
     this.storage,
     this.nativeCheck = checkNativeLibraries,
+    this.radio,
     super.key,
   });
 
   final ContactsStore? contactsStore;
   final AppStorage? storage;
   final Future<NativeStatus?> Function() nativeCheck;
+  final RadioPlatform? radio;
 
   @override
   State<RmoblApp> createState() => _RmoblAppState();
@@ -93,6 +97,7 @@ class _RmoblAppState extends State<RmoblApp> {
         appearanceEnabled: !_appearanceBusy,
         onAppearanceSelected: _selectAppearance,
         nativeCheck: widget.nativeCheck,
+        radio: widget.radio,
       ),
     );
   }
@@ -105,6 +110,7 @@ class VoiceScreen extends StatefulWidget {
     required this.appearanceEnabled,
     required this.onAppearanceSelected,
     required this.nativeCheck,
+    this.radio,
     super.key,
   });
 
@@ -113,6 +119,7 @@ class VoiceScreen extends StatefulWidget {
   final bool appearanceEnabled;
   final Future<void> Function(ThemeMode) onAppearanceSelected;
   final Future<NativeStatus?> Function() nativeCheck;
+  final RadioPlatform? radio;
 
   @override
   State<VoiceScreen> createState() => _VoiceScreenState();
@@ -149,6 +156,15 @@ class _VoiceScreenState extends State<VoiceScreen> {
       _destination.text = contact.destination;
       _session.setDestination(contact.destination);
     });
+  }
+
+  void _openRadio(RadioPlatform radio) {
+    FocusScope.of(context).unfocus();
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => RadioScreen(platform: radio)),
+      ),
+    );
   }
 
   Future<void> _selectAppearance(ThemeMode mode) async {
@@ -228,6 +244,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
       appBar: AppBar(
         title: const Text('RMobl'),
         actions: [
+          if (widget.radio case final radio?)
+            IconButton(
+              tooltip: 'Radio',
+              onPressed: _session.isIdle ? () => _openRadio(radio) : null,
+              icon: const Icon(Icons.settings_input_antenna),
+            ),
           IconButton(
             tooltip: 'Contacts',
             onPressed: _session.isIdle ? _openContacts : null,
