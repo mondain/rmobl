@@ -30,9 +30,9 @@ abstract interface class VoiceAudio {
   Future<void> stopPlayback();
 }
 
-/// Talks to VoiceAudio.kt.
-class AndroidVoiceAudio implements VoiceAudio {
-  const AndroidVoiceAudio();
+/// Talks to VoiceAudio.kt on Android and VoiceAudio.swift on iOS.
+class ChannelVoiceAudio implements VoiceAudio {
+  const ChannelVoiceAudio();
 
   static const _methods = MethodChannel('org.gregoire.rmobl/audio');
   static const _frames = EventChannel('org.gregoire.rmobl/audio/capture');

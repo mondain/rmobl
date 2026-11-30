@@ -10,7 +10,7 @@ import 'package:rmobl/audio/voice_audio.dart';
 // README. Without it these tests are skipped.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  const audio = AndroidVoiceAudio();
+  const audio = ChannelVoiceAudio();
 
   Future<bool> permitted() async {
     if (await audio.hasMicrophonePermission()) return true;

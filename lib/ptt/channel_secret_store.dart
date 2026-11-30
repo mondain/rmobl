@@ -2,9 +2,9 @@ import 'package:flutter/services.dart';
 
 import 'ptt_identity.dart';
 
-/// The push-to-talk identity, kept by IdentityStore.kt.
-class AndroidSecretStore implements SecretStore {
-  const AndroidSecretStore();
+/// The push-to-talk identity, kept by IdentityStore.kt or IdentityStore.swift.
+class ChannelSecretStore implements SecretStore {
+  const ChannelSecretStore();
 
   static const _channel = MethodChannel('org.gregoire.rmobl/identity');
 

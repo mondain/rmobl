@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../network/packet_transport.dart';
+import 'native_library.dart';
 
 // Dart bindings for native/hdlc_bridge.h. Only import this where dart:ffi and
 // the packaged libraries are available.
@@ -56,7 +57,7 @@ final class _HdlcLibrary {
           >('rmobl_hdlc_read');
 
   static final instance = _HdlcLibrary(
-    DynamicLibrary.open('librmobl_reticulum.so'),
+    openNativeLibrary('librmobl_reticulum.so'),
   );
 
   final _Decoder Function() create;

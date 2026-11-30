@@ -1,29 +1,28 @@
-import 'dart:io';
-
 import '../audio/opus_voice_codec.dart';
 import '../audio/voice_audio.dart';
 import '../native/hdlc.dart';
+import '../native/native_library.dart';
 import '../native/ptt_node.dart';
 import '../network/tcp_transport.dart';
-import 'android_identity_files.dart';
-import 'android_secret_store.dart';
+import 'channel_identity_files.dart';
+import 'channel_secret_store.dart';
 import 'ptt_identity.dart';
 import 'ptt_session.dart';
 
 final _identity = PttIdentity(
-  const AndroidSecretStore(),
+  const ChannelSecretStore(),
   NativePttNode.newIdentity,
 );
 
 PttSession Function()? createPtt() {
-  if (!Platform.isAndroid) return null;
+  if (!hasNativeLibraries) return null;
   return () => PttSession(
     identity: _identity,
-    identityFiles: const AndroidIdentityFiles(),
+    identityFiles: const ChannelIdentityFiles(),
     messagingAddress: NativePttNode.messagingAddress,
     createNode: NativePttNode.new,
     connect: (host, port) => TcpTransport.connect(host, port, HdlcFraming()),
-    audio: const AndroidVoiceAudio(),
+    audio: const ChannelVoiceAudio(),
     createCodec: OpusVoiceCodec.new,
   );
 }
