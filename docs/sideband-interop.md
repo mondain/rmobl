@@ -6,6 +6,19 @@ push-to-talk. RMobl uses [Reticulum-C](https://github.com/mondain/reticulum-c) f
 [libopus](https://github.com/xiph/opus) for raw audio packets.
 [Sideband 2.0.1 release notes](https://github.com/markqvist/Sideband/releases/tag/2.0.1)
 
+## Where this stands
+
+No voice interoperability exists yet. RMobl's live push-to-talk works between
+RMobl installs only: it uses its own destination name, `rmobl.ptt`, and its
+own link signaling, caller approval and presence messages. None of it is based
+on observed Sideband or LXST behavior.
+
+What does carry over is the identity. RMobl can import the Reticulum identity
+from a Sideband backup, and shows its LXMF address for checking.
+
+The phone used for the observations below runs Sideband 2.3.0, newer than the
+2.0.1 target. Choose which release to target before collecting call evidence.
+
 ## Implementation inputs
 
 Use public protocol descriptions, endpoint observations from stock
@@ -19,10 +32,26 @@ and LXST implementation source out of the adapter’s inputs.
 
 | Check | Result |
 | --- | --- |
-| Linux Debug | Three smoke tests passed. |
+| Linux Debug | Six host smoke tests passed. |
 | Standalone WebAssembly with [Emscripten](https://github.com/emscripten-core/emscripten) and [Node](https://github.com/nodejs/node) | The Opus codec and encrypted-link smoke tests passed. |
 | Android NDK | The native libraries built for ARM64 and x86-64. |
-| Live Sideband 2.0.1 | Pending. The development sandbox blocked the sockets needed to run a stock peer. |
+| RMobl to RMobl push-to-talk on phones | Worked in a hand test on a Pixel 10 Pro XL (Android 17) and a Pixel 4 XL (Android 13), with `rnsd` reached over USB. |
+| Sideband identity backup | Imported; see below. |
+| Live Sideband calls or push-to-talk | Pending. No stock peer has been observed. |
+
+### Sideband identity backup
+
+- Peer version: Sideband 2.3.0 on a Pixel 10 Pro XL, Android 17.
+- Source: names and sizes in the archives Sideband had saved to Downloads,
+  listed with `tar -tzvf`. No file in them was opened.
+- Observation: `sideband_backup_<date>_<time>.tar.gz` has one top folder,
+  named `Backup` or `Sideband Backup` in the two archives seen. Directly in it
+  is `primary_identity`, 64 bytes, the size of a Reticulum identity file.
+  `reticulum/storage/transport_identity` is another file of the same size.
+- Result: RMobl's import of a backup from that phone succeeded in a hand test.
+  Whether the address it showed matched Sideband's was not recorded.
+- Fixture: `test/fixtures/sideband_backup.tar.gz` was written with Python's
+  `tarfile` using that layout and a made-up key.
 
 - `reticulum_smoke` checks a known hash through the linked Reticulum-C SDK.
 - `opus_smoke` covers mono 20 ms encode/decode for both profiles,
@@ -33,8 +62,8 @@ and LXST implementation source out of the adapter’s inputs.
   link teardown. It uses synthetic audio and a fixture-only packet context.
 
 LXST destination and call setup, media framing, and half-duplex floor
-control still need evidence from a stock peer. Call audio in the app and
-testing on physical devices are also pending.
+control still need evidence from a stock peer. Full-duplex call audio in the
+app is also pending.
 
 ## Compatibility acceptance
 
