@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'contacts/contact.dart';
 import 'contacts/contacts_screen.dart';
@@ -147,10 +148,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
     }
   }
 
-  void _showAbout() {
+  Future<void> _showAbout() async {
+    String? version;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      version = '${info.version} (${info.buildNumber})';
+    } catch (_) {
+      // About and the licenses remain available without the version.
+    }
+    if (!mounted) return;
     showAboutDialog(
       context: context,
       applicationName: 'RMobl',
+      applicationVersion: version,
       children: const [
         Text('Voice calls and push-to-talk over Reticulum.'),
         SizedBox(height: 12),

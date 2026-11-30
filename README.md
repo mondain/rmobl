@@ -1,13 +1,14 @@
 # RMobl
 
-Android, iOS, and web voice app scaffold for Reticulum. The Flutter preview has
+Android, iOS, and web voice app scaffold for
+[Reticulum](https://github.com/markqvist/Reticulum). The Flutter preview has
 a main screen with a Reticulum destination field, a full-duplex call mode,
 and a half-duplex push-to-talk mode. Both modes simulate session state locally.
 The app currently uses no microphone, playback, or network access.
 
 ## Run the preview
 
-Use Flutter 3.47 with Dart 3.13. Set up the Android SDK and JDK for Android,
+Use [Flutter](https://github.com/flutter/flutter) 3.47 with [Dart](https://github.com/dart-lang/sdk) 3.13. Set up the Android SDK and JDK for Android,
 or Xcode on macOS for iOS. Start an emulator or simulator, or connect a
 device, then run:
 
@@ -57,23 +58,49 @@ Web contacts and appearance preferences are saved in the browser’s local
 storage for the current site. The Flutter web build runs the preview.
 The native codec and transport have a separate WebAssembly test build.
 
+## Versioning and releases
+
+The `version` line in `pubspec.yaml` is the only place the app version is
+set, as `MAJOR.MINOR.PATCH+BUILD`. Flutter passes it to Android, iOS, and
+web, and **About RMobl** shows it. Increase `BUILD` for every release,
+since Android and iOS require a higher build number for an upgrade.
+
+To release, merge the version change into `main`, then tag that commit
+with `v` followed by the version without the build number:
+
+```sh
+git tag -a v0.1.0 -m "RMobl 0.1.0"
+git push origin v0.1.0
+```
+
+The release workflow checks that the tag matches `pubspec.yaml`, runs the
+CI tests, and creates a draft GitHub release with the web build attached.
+Review the draft and publish it. A version with a suffix, such as
+`0.2.0-rc.1`, is marked as a prerelease. Android and iOS packages are not
+attached because release signing is not set up.
+
+Publishing a release also deploys the WebAssembly build of its tag to
+<https://mondain.github.io/rmobl/>. Prereleases are not deployed. To
+redeploy a release, run the **Pages** workflow from its tag.
+
 ## Native Opus and Reticulum-C
 
-The CMake project pins Reticulum-C v0.9.2 and libopus 1.6.1. Opus is the
+The CMake project pins [Reticulum-C](https://github.com/mondain/reticulum-c) v0.9.2 and
+[libopus](https://github.com/xiph/opus) 1.6.1. Opus is the
 default codec choice for calls and push-to-talk. It uses mono 20 ms frames
 at 16 kb/s wideband by default, with a 12 kb/s narrowband profile for
-constrained links. Codec2 remains a candidate for a future low-airtime
+constrained links. [Codec2](https://github.com/drowe67/codec2) remains a candidate for a future low-airtime
 radio profile.
 
 The native tests cover Opus encoding and decoding and pass synthetic
 audio in both directions over an encrypted Reticulum-C link. Linux and
 standalone WebAssembly tests passed, and the Android native libraries
 built for ARM64 and x86-64. The Flutter app still needs codec bindings,
-live audio I/O, and LXST call signaling. See the
+live audio I/O, and [LXST](https://github.com/markqvist/LXST) call signaling. See the
 [Sideband interoperability notes](docs/sideband-interop.md) for the
 compatibility target and acceptance tests.
 
-With Git, a C compiler, and CMake 3.22 or newer:
+With Git, a C compiler, and [CMake](https://github.com/Kitware/CMake) 3.22 or newer:
 
 ```sh
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Debug
@@ -107,7 +134,7 @@ cmake --build build/native-android-arm64
 For an x86-64 build, use `-DANDROID_ABI=x86_64` and a separate build
 directory. Each build emits `librmobl_opus.so` and `librmobl_reticulum.so`.
 
-With Emscripten and Node, the codec and encrypted-link smoke tests can also
+With [Emscripten](https://github.com/emscripten-core/emscripten) and [Node](https://github.com/nodejs/node), the codec and encrypted-link smoke tests can also
 run as standalone WebAssembly executables:
 
 ```sh
