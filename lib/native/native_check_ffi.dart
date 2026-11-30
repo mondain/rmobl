@@ -1,17 +1,9 @@
 import 'dart:ffi';
 import 'dart:io';
-
-import 'package:ffi/ffi.dart';
+import 'dart:typed_data';
 
 import 'native_status.dart';
-
-// Signatures and constants mirror native/reticulum_bridge.h and
-// native/opus_codec.h.
-const _wideband = 0;
-const _frameSamples = 320;
-const _packetCapacity = 256;
-
-typedef _Codec = Pointer<Void>;
+import 'opus.dart';
 
 Future<NativeStatus?> check() async {
   if (!Platform.isAndroid) return null;
@@ -37,54 +29,17 @@ bool _checkReticulum() {
 
 /// Encodes one 20 ms frame of silence and decodes it again.
 bool _checkOpus() {
-  final library = DynamicLibrary.open('librmobl_opus.so');
-  final createEncoder = library
-      .lookupFunction<_Codec Function(Int32), _Codec Function(int)>(
-        'rmobl_opus_encoder_create',
-      );
-  final freeEncoder = library
-      .lookupFunction<Void Function(_Codec), void Function(_Codec)>(
-        'rmobl_opus_encoder_free',
-      );
-  final createDecoder = library
-      .lookupFunction<_Codec Function(), _Codec Function()>(
-        'rmobl_opus_decoder_create',
-      );
-  final freeDecoder = library
-      .lookupFunction<Void Function(_Codec), void Function(_Codec)>(
-        'rmobl_opus_decoder_free',
-      );
-  final encode = library
-      .lookupFunction<
-        Int Function(_Codec, Pointer<Int16>, Size, Pointer<Uint8>, Size),
-        int Function(_Codec, Pointer<Int16>, int, Pointer<Uint8>, int)
-      >('rmobl_opus_encode');
-  final decode = library
-      .lookupFunction<
-        Int Function(_Codec, Pointer<Uint8>, Size, Pointer<Int16>, Size),
-        int Function(_Codec, Pointer<Uint8>, int, Pointer<Int16>, int)
-      >('rmobl_opus_decode');
-
-  return using((arena) {
-    final pcm = arena<Int16>(_frameSamples);
-    final packet = arena<Uint8>(_packetCapacity);
-    final encoder = createEncoder(_wideband);
-    final decoder = createDecoder();
-    try {
-      if (encoder == nullptr || decoder == nullptr) return false;
-      final bytes = encode(
-        encoder,
-        pcm,
-        _frameSamples,
-        packet,
-        _packetCapacity,
-      );
-      return bytes > 0 &&
-          decode(decoder, packet, bytes, pcm, _frameSamples) == _frameSamples;
-    } finally {
-      // libopus accepts NULL here.
-      freeEncoder(encoder);
-      freeDecoder(decoder);
-    }
-  });
+  OpusEncoder? encoder;
+  OpusDecoder? decoder;
+  try {
+    encoder = OpusEncoder();
+    decoder = OpusDecoder();
+    final packet = encoder.encode(Int16List(opusFrameSamples));
+    return decoder.decode(packet).length == opusFrameSamples;
+  } on OpusException {
+    return false;
+  } finally {
+    encoder?.close();
+    decoder?.close();
+  }
 }

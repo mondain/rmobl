@@ -55,6 +55,14 @@ target_compile_features(rmobl_reticulum PRIVATE c_std_11)
 target_include_directories(rmobl_reticulum PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(rmobl_reticulum PRIVATE reticulum_c::reticulum_c)
 
+# Stream framing for the Android TCP transport.
+target_sources(rmobl_reticulum PRIVATE hdlc_bridge.c)
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(hdlc_smoke hdlc_smoke.c)
+    target_link_libraries(hdlc_smoke PRIVATE rmobl_reticulum)
+    add_test(NAME hdlc_smoke COMMAND hdlc_smoke)
+endif()
+
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_executable(reticulum_smoke reticulum_smoke.c)
     target_link_libraries(reticulum_smoke PRIVATE rmobl_reticulum)

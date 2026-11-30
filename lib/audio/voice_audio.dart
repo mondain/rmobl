@@ -1,0 +1,75 @@
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+
+/// One 20 ms frame of mono 16 kHz audio.
+const voiceFrameSamples = 320;
+
+/// Microphone and speaker access for mono 16-bit PCM at 16 kHz.
+abstract interface class VoiceAudio {
+  Future<bool> hasMicrophonePermission();
+
+  /// Shows the system permission prompt if needed.
+  Future<bool> requestMicrophonePermission();
+
+  /// Listening starts the microphone and cancelling stops it. The stream ends
+  /// when the app leaves the foreground.
+  Stream<Int16List> capture();
+
+  /// Plays [frames]. Returns false if playback was stopped early.
+  Future<bool> play(List<Int16List> frames);
+
+  Future<void> stopPlayback();
+}
+
+/// Talks to VoiceAudio.kt.
+class AndroidVoiceAudio implements VoiceAudio {
+  const AndroidVoiceAudio();
+
+  static const _methods = MethodChannel('org.gregoire.rmobl/audio');
+  static const _frames = EventChannel('org.gregoire.rmobl/audio/capture');
+
+  @override
+  Future<bool> hasMicrophonePermission() async =>
+      await _methods.invokeMethod<bool>('hasPermission') ?? false;
+
+  @override
+  Future<bool> requestMicrophonePermission() async =>
+      await _methods.invokeMethod<bool>('requestPermission') ?? false;
+
+  @override
+  Stream<Int16List> capture() => _frames.receiveBroadcastStream().map(
+    (frame) => pcmFromBytes(frame as Uint8List),
+  );
+
+  @override
+  Future<bool> play(List<Int16List> frames) async {
+    await _methods.invokeMethod<void>('playbackStart');
+    for (final frame in frames) {
+      await _methods.invokeMethod<void>('playbackWrite', pcmToBytes(frame));
+    }
+    return await _methods.invokeMethod<bool>('playbackFinish') ?? false;
+  }
+
+  @override
+  Future<void> stopPlayback() => _methods.invokeMethod<void>('playbackStop');
+}
+
+/// Android's 16-bit PCM is little-endian on every supported ABI. These copy, so
+/// the input needs no particular alignment.
+Int16List pcmFromBytes(Uint8List bytes) {
+  final data = ByteData.sublistView(bytes);
+  final pcm = Int16List(bytes.length ~/ 2);
+  for (var i = 0; i < pcm.length; i++) {
+    pcm[i] = data.getInt16(i * 2, Endian.little);
+  }
+  return pcm;
+}
+
+Uint8List pcmToBytes(Int16List pcm) {
+  final data = ByteData(pcm.length * 2);
+  for (var i = 0; i < pcm.length; i++) {
+    data.setInt16(i * 2, pcm[i], Endian.little);
+  }
+  return data.buffer.asUint8List();
+}
