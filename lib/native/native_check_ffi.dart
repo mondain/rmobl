@@ -1,12 +1,12 @@
 import 'dart:ffi';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'native_status.dart';
 import 'opus.dart';
+import 'native_library.dart';
 
 Future<NativeStatus?> check() async {
-  if (!Platform.isAndroid) return null;
+  if (!hasNativeLibraries) return null;
   return (reticulum: _passes(_checkReticulum), opus: _passes(_checkOpus));
 }
 
@@ -20,7 +20,7 @@ bool _passes(bool Function() selfCheck) {
 }
 
 bool _checkReticulum() {
-  final library = DynamicLibrary.open('librmobl_reticulum.so');
+  final library = openNativeLibrary('librmobl_reticulum.so');
   final probe = library.lookupFunction<Int Function(), int Function()>(
     'rmobl_reticulum_probe',
   );

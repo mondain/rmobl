@@ -11,12 +11,12 @@ not yet talk to Sideband or LXST.
 
 | Feature | Android | Web | iOS |
 | --- | --- | --- | --- |
-| Push-to-talk with live audio | Yes | Simulated | Simulated |
+| Push-to-talk with live audio | Yes | Simulated | Built, not yet tried |
 | Calls | Simulated | Simulated | Simulated |
 | Contacts and appearance | Yes | Yes | Yes |
-| Saved identity, import and export | Yes | No | No |
+| Saved identity, import and export | Yes | No | Built, not yet tried |
 | Announces through a USB radio | No | Chrome and Edge | No |
-| Device tests (audio, TCP announces) | Yes | No | No |
+| Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
 
 Push-to-talk has been tried by hand on a Pixel 10 Pro XL and a Pixel 4 XL,
 with the node on a computer reached over USB. Phones reaching a node over
@@ -256,7 +256,27 @@ On macOS with Xcode:
 flutter build ios --simulator
 ```
 
-The iOS app does not include the native libraries.
+To install on an iPhone, enable Developer Mode on it (Settings > Privacy &
+Security), connect it, trust the computer, then run:
+
+```sh
+flutter run --release -d <device-id>
+```
+
+The Xcode project signs with the development team `HQRAH8M36X`. Change
+`DEVELOPMENT_TEAM` in Xcode (Runner > Signing & Capabilities) to use your own.
+With a free personal team the app expires after seven days.
+
+The native libraries are built separately and linked into the app. Run this
+once, and again after changing anything in `native/`; it needs CMake and Xcode:
+
+```sh
+tool/build_ios_native.sh
+```
+
+It writes `ios/native/`, which is not committed. Build the app only after it.
+The iOS code for audio and the saved identity is in `ios/Runner/VoiceAudio.swift`
+and `ios/Runner/IdentityStore.swift`.
 
 ### Tests
 

@@ -10,7 +10,13 @@ import UIKit
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  private var audio: VoiceAudio?
+  private var identity: IdentityStore?
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    audio = VoiceAudio(messenger: messenger)
+    identity = IdentityStore(messenger: messenger)
   }
 }

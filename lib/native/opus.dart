@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import 'native_library.dart';
+
 // Dart bindings for native/opus_codec.h. Only import this where dart:ffi and
 // the packaged libraries are available.
 
@@ -64,7 +66,7 @@ final class _OpusLibrary {
             int Function(_Codec, Pointer<Uint8>, int, Pointer<Int16>, int)
           >('rmobl_opus_decode');
 
-  static final instance = _OpusLibrary(DynamicLibrary.open('librmobl_opus.so'));
+  static final instance = _OpusLibrary(openNativeLibrary('librmobl_opus.so'));
 
   final _Codec Function(int) createEncoder;
   final _Codec Function() createDecoder;

@@ -5,6 +5,7 @@ import 'package:ffi/ffi.dart';
 
 import '../ptt/ptt_identity.dart';
 import '../ptt/ptt_node.dart';
+import 'native_library.dart';
 
 // Dart bindings for native/ptt_bridge.h. Only import this where dart:ffi and
 // the packaged libraries are available.
@@ -71,7 +72,7 @@ final class _PttLibrary {
           >('rmobl_ptt_next');
 
   static final instance = _PttLibrary(
-    DynamicLibrary.open('librmobl_reticulum.so'),
+    openNativeLibrary('librmobl_reticulum.so'),
   );
 
   final int Function(Pointer<Uint8>) newKey;

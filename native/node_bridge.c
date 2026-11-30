@@ -4,7 +4,7 @@
 #include <reticulum_c/rnc.h>
 #include <stdlib.h>
 #include <string.h>
-#if !defined(__ANDROID__)
+#if !defined(__ANDROID__) && !defined(__APPLE__)
 #include <unistd.h>
 #endif
 
@@ -14,7 +14,7 @@ static int started;
 
 rnc_result rmobl_random(void *context, uint8_t *output, size_t size) {
     (void)context;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__APPLE__)
     arc4random_buf(output, size);
 #else
     while (size > 0) {

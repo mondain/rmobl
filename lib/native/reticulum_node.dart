@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import 'native_library.dart';
+
 // Dart bindings for native/node_bridge.h. Only import this where dart:ffi and
 // the packaged libraries are available.
 
@@ -33,7 +35,7 @@ class ReticulumNode {
           >('rmobl_node_read_announce');
 
   static final instance = ReticulumNode._(
-    DynamicLibrary.open('librmobl_reticulum.so'),
+    openNativeLibrary('librmobl_reticulum.so'),
   );
 
   final int Function() _start;

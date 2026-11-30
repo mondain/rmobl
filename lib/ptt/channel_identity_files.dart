@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 
 import 'identity_file.dart';
 
-/// Files chosen with Android's picker, through IdentityStore.kt.
-class AndroidIdentityFiles implements IdentityFiles {
-  const AndroidIdentityFiles();
+/// Files chosen with the system picker, through IdentityStore.kt or IdentityStore.swift.
+class ChannelIdentityFiles implements IdentityFiles {
+  const ChannelIdentityFiles();
 
   static const _channel = MethodChannel('org.gregoire.rmobl/identity');
 
