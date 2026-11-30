@@ -6,7 +6,8 @@ a main screen with a Reticulum destination field, a full-duplex call mode,
 and a half-duplex push-to-talk mode. Both modes simulate session state locally.
 Calls use no microphone, playback, or network access. The Android app
 packages the native Reticulum-C and Opus libraries, **About RMobl** reports
-whether they work on the device, and **Device tests** checks its audio.
+whether they work on the device, and **Device tests** checks its audio and
+exchanges Reticulum announces over TCP.
 
 ## Run the preview
 
@@ -67,6 +68,23 @@ mono in 20 ms frames, encodes each frame with Opus, and plays the decoded
 audio after you select **Stop and play**. Nothing is stored or sent. The
 microphone starts only when you select **Record**, and Android asks for
 permission the first time. Leaving the screen or the foreground stops it.
+
+**Reticulum over TCP** connects to the host and port you enter, using the
+HDLC framing of a Reticulum `TCPServerInterface` without interface access
+codes. **Send announce** announces this device's `rmobl.node` destination,
+and valid announces from others are listed. Nothing is sent until you ask.
+The identity is generated in memory and changes when the app restarts.
+Leaving the screen or hiding the app disconnects. To try it on your own
+machine, add this interface to a Reticulum configuration, start `rnsd`,
+and connect the Android emulator to `10.0.2.2`:
+
+```ini
+  [[RMobl test server]]
+    type = TCPServerInterface
+    enabled = yes
+    listen_ip = 127.0.0.1
+    listen_port = 4242
+```
 
 The iOS build command requires macOS and Xcode.
 
@@ -130,8 +148,9 @@ audio in both directions over an encrypted Reticulum-C link. Linux and
 standalone WebAssembly tests passed, and the Android native libraries
 built for ARM64 and x86-64. The Android app builds both libraries into
 the APK for ARM64, 32-bit ARM, and x86-64, and calls a self-check in each
-from Dart. The Flutter app still needs codec and transport bindings for
-calls, live audio I/O, and [LXST](https://github.com/markqvist/LXST) call signaling. See the
+from Dart. The Android app has Dart bindings for the codec, announces, and
+TCP framing. Calls still need media transport and
+[LXST](https://github.com/markqvist/LXST) call signaling. See the
 [Sideband interoperability notes](docs/sideband-interop.md) for the
 compatibility target and acceptance tests.
 

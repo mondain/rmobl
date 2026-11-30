@@ -33,8 +33,8 @@ and LXST implementation source out of the adapter’s inputs.
   link teardown. It uses synthetic audio and a fixture-only packet context.
 
 LXST destination and call setup, media framing, and half-duplex floor
-control still need evidence from a stock peer. App audio bindings and
-device-level testing are also pending.
+control still need evidence from a stock peer. Call audio in the app and
+testing on physical devices are also pending.
 
 ## Compatibility acceptance
 
