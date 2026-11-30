@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'contacts/contact.dart';
 import 'contacts/contacts_screen.dart';
 import 'contacts/contacts_store.dart';
+import 'device/device_tests.dart';
 import 'native/native_check.dart';
 import 'native_licenses.dart';
 import 'storage/app_storage.dart';
@@ -151,6 +152,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
     });
   }
 
+  void _openDeviceTests(WidgetBuilder builder) {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: builder));
+  }
+
   Future<void> _selectAppearance(ThemeMode mode) async {
     try {
       await widget.onAppearanceSelected(mode);
@@ -233,6 +239,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
             onPressed: _session.isIdle ? _openContacts : null,
             icon: const Icon(Icons.contacts_outlined),
           ),
+          if (deviceTestsBuilder() case final builder?)
+            IconButton(
+              tooltip: 'Device tests',
+              onPressed: _session.isIdle
+                  ? () => _openDeviceTests(builder)
+                  : null,
+              icon: const Icon(Icons.build_outlined),
+            ),
           PopupMenuButton<ThemeMode>(
             tooltip: 'Appearance',
             icon: const Icon(Icons.brightness_6_outlined),
@@ -268,7 +282,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Local preview · audio and networking disabled',
+                    'Local preview · calls are simulated',
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 20),

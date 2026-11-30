@@ -4,9 +4,9 @@ Android, iOS, and web voice app scaffold for
 [Reticulum](https://github.com/markqvist/Reticulum). The Flutter preview has
 a main screen with a Reticulum destination field, a full-duplex call mode,
 and a half-duplex push-to-talk mode. Both modes simulate session state locally.
-The app currently uses no microphone, playback, or network access. The
-Android app packages the native Reticulum-C and Opus libraries, and
-**About RMobl** reports whether they work on the device.
+Calls use no microphone, playback, or network access. The Android app
+packages the native Reticulum-C and Opus libraries, **About RMobl** reports
+whether they work on the device, and **Device tests** checks its audio.
 
 ## Run the preview
 
@@ -47,6 +47,26 @@ libraries load and run:
 ```sh
 flutter test integration_test -d <device-id>
 ```
+
+The audio tests are skipped unless the microphone permission is granted. To
+run them, install a debug build with its permissions granted first:
+
+```sh
+flutter build apk --debug
+adb -s <device-id> install -r -g build/app/outputs/flutter-apk/app-debug.apk
+flutter test integration_test/audio_test.dart -d <device-id>
+```
+
+## Android device tests
+
+On Android, **Device tests** in the app bar opens checks that are separate
+from the simulated calls.
+
+**Audio loopback** records up to 10 seconds from the microphone at 16 kHz
+mono in 20 ms frames, encodes each frame with Opus, and plays the decoded
+audio after you select **Stop and play**. Nothing is stored or sent. The
+microphone starts only when you select **Record**, and Android asks for
+permission the first time. Leaving the screen or the foreground stops it.
 
 The iOS build command requires macOS and Xcode.
 
