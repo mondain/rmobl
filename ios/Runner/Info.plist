@@ -28,6 +28,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>RMobl connects to the Reticulum node you enter, which may be on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>RMobl uses the microphone to send your voice during push-to-talk and calls.</string>
 	<key>UIApplicationSceneManifest</key>
