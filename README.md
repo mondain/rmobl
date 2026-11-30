@@ -78,6 +78,8 @@ replacing the address with that computer's, and start `rnsd`:
     enabled = yes
     listen_ip = 192.168.1.10
     listen_port = 4242
+    # Otherwise a device that reconnects often becomes unreachable for a while.
+    announce_rate_target = 1
 ```
 
 On each device, select **Push to talk**, enter the host and port, and select
@@ -103,6 +105,23 @@ devices. It is half-duplex: while one side talks, the other cannot. There is
 one link at a time, and a device that already has one ignores other callers,
 so anyone who can reach the node can keep it busy for a while. Leaving the app
 or switching to **Call** disconnects, so there is no background listening.
+
+### Who is there
+
+A device announces itself when it connects. After that, devices that list each
+other exchange small messages, encrypted to the recipient and signed by the
+sender: one every 30 seconds to say it is still there, and one on disconnecting.
+A device that disconnects, switches to **Call** or leaves the app is removed
+from the others' lists, any link to it ends, and they show that it
+disconnected. One that goes silent, for example because it lost the network or
+the app was killed, is removed after about 100 seconds as no longer reachable.
+
+Transport nodes limit how often a destination may announce, by default to about
+once an hour after a few extra announces. RMobl announces each time it
+connects, so a device that has connected more than a few times within an hour
+can become **unreachable** through a default node until the limit passes: it is
+not listed, and calling it does not work. On a node you control, the
+`announce_rate_target` line below avoids this.
 
 ### Identity
 

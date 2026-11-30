@@ -15,7 +15,7 @@ enum PttState { disconnected, connecting, connected }
 
 /// Where the link stands: this side called and waits, or the peer called and
 /// waits for an answer, or both may talk.
-enum _Link { none, waiting, ringing, refused, open }
+enum _Link { none, waiting, ringing, refused, departed, open }
 
 /// The first byte of a link payload. Audio is followed by one Opus packet. The
 /// called side sends accept; a caller still waiting for it sends ask, because
@@ -49,9 +49,14 @@ class PttSession extends ChangeNotifier {
   static const _answerTime = Duration(seconds: 30);
   static const _ticksPerAsk = 8;
 
-  /// A node does not replay old announces to newcomers, so peers are answered.
-  /// Not again for this long, or two peers would answer each other forever.
+  /// A node does not replay old announces to newcomers, so a joining peer is
+  /// answered, and not again for this long.
   static const _ticksPerAnswer = 40;
+
+  /// How often peers are told this one is there, and how long without hearing one,
+  /// a little over three of those, before it is taken to be gone.
+  static const _ticksPerHeartbeat = 120;
+  static const _ticksSilent = 400;
 
   final PttIdentity _identity;
   final PttNode Function(Uint8List identity) _createNode;
@@ -75,6 +80,14 @@ class PttSession extends ChangeNotifier {
   final _peers = <String>[];
   // The tick at which each peer was last answered.
   final _answered = <String, int>{};
+  // The tick at which each listed peer was last heard.
+  final _heardAt = <String, int>{};
+  // The peer of the last link, and why the present one is being ended.
+  String? _lastLink;
+  String _departure = '';
+
+  /// Contact names by destination, for messages about them.
+  Map<String, String> contactNames = {};
 
   PttNode? _node;
   PacketTransport? _transport;
@@ -194,6 +207,7 @@ class PttSession extends ChangeNotifier {
       return;
     }
     _target = target;
+    _lastLink = null;
     _call();
     _notify();
   }
@@ -234,6 +248,49 @@ class PttSession extends ChangeNotifier {
     if (_stage == _Link.waiting && _ticks % _ticksPerAsk == 0) {
       node.send(Uint8List.fromList([pttAsk]));
     }
+    if (_ticks % _ticksPerHeartbeat == 0) _tellPeers(node, PttPresence.here);
+    final silent = [
+      for (final peer in _peers)
+        if (_ticks - _heardAt[peer]! >= _ticksSilent) peer,
+    ];
+    var changed = false;
+    for (final peer in silent) {
+      changed = _forget(node, peer, 'is no longer reachable.') || changed;
+    }
+    if (changed) _notify();
+  }
+
+  /// Messages every listed peer, and the one on the link.
+  void _tellPeers(PttNode node, PttPresence presence) {
+    for (final peer in {..._peers, if (_stage != _Link.none) ?_link}) {
+      node.tell(_bytes(peer), presence);
+    }
+  }
+
+  /// Drops a peer that has gone, ending any link to it. Returns true if what
+  /// listeners see changed.
+  bool _forget(PttNode node, String peer, String what) {
+    final listed = _peers.remove(peer);
+    _heardAt.remove(peer);
+    // So that it is answered when it comes back.
+    _answered.remove(peer);
+    final engaged =
+        (_link == peer && _stage != _Link.none) ||
+        (_calling && _target == peer);
+    final related = engaged || _lastLink == peer;
+    // Whoever left is not called again until chosen again.
+    if (_target == peer) _target = null;
+    if (related) {
+      _message = '${contactNames[peer] ?? 'The peer'} $what';
+    }
+    if (engaged) {
+      // In case the link's own close was lost.
+      _departure = _message;
+      _stage = _Link.departed;
+      _calling = false;
+      node.hangUp();
+    }
+    return listed || related;
   }
 
   void _call() {
@@ -276,10 +333,14 @@ class PttSession extends ChangeNotifier {
       case PttSend(:final packet):
         _transport!.send(packet);
         return false;
-      case PttPeer(:final destination):
-        return _heard(node, hexString(destination));
+      case PttPeer(:final destination, :final presence):
+        final peer = hexString(destination);
+        return presence == PttPresence.leaving
+            ? _forget(node, peer, 'disconnected.')
+            : _heard(node, peer, presence);
       case PttLinked(:final destination):
         _link = _target = hexString(destination);
+        _lastLink = null;
         _stage = _Link.waiting;
         _calling = false;
         _message = 'Waiting for the peer to accept.';
@@ -297,6 +358,7 @@ class PttSession extends ChangeNotifier {
 
   void _incoming(PttNode node, String peer) {
     _link = peer;
+    _lastLink = null;
     _calling = false;
     if (_approved.contains(peer) || _trusted.contains(peer)) {
       _target = peer;
@@ -324,10 +386,13 @@ class PttSession extends ChangeNotifier {
       _Link.ringing => 'The caller hung up.',
       _Link.waiting => 'The peer did not accept.',
       _Link.refused => 'Declined the caller.',
+      _Link.departed => _departure,
       _ => 'The link to the peer closed.',
     };
-    // Do not call again by itself, unless another peer has been chosen since.
-    if (_stage == _Link.waiting && _target == _link) _target = null;
+    // A link that existed is not reopened by itself, though an attempt that
+    // never got one is tried again. Another peer may have been chosen since.
+    if (_stage != _Link.none && _target == _link) _target = null;
+    if (_stage != _Link.departed) _lastLink = _link;
     _link = null;
     _stage = _Link.none;
     _calling = false;
@@ -335,6 +400,7 @@ class PttSession extends ChangeNotifier {
 
   /// Returns true if what listeners see changed.
   bool _payload(PttNode node, Uint8List data) {
+    if (_heardAt.containsKey(_link)) _heardAt[_link!] = _ticks;
     switch (data[0]) {
       case pttAccept:
         // Only the side that called can be let in this way.
@@ -350,16 +416,18 @@ class PttSession extends ChangeNotifier {
     }
   }
 
-  bool _heard(PttNode node, String peer) {
+  bool _heard(PttNode node, String peer, PttPresence presence) {
     final added = !_peers.contains(peer);
     if (added) {
       _peers.add(peer);
-      if (_peers.length > maxPeers) _peers.removeAt(0);
+      if (_peers.length > maxPeers) _heardAt.remove(_peers.removeAt(0));
     }
+    _heardAt[peer] = _ticks;
     final answered = _answered[peer];
-    if (answered == null || _ticks - answered >= _ticksPerAnswer) {
+    if (presence == PttPresence.joining &&
+        (answered == null || _ticks - answered >= _ticksPerAnswer)) {
       _answered[peer] = _ticks;
-      node.announce();
+      node.tell(_bytes(peer), PttPresence.here);
     }
     if (peer == _target &&
         !_calling &&
@@ -480,6 +548,8 @@ class PttSession extends ChangeNotifier {
   void disconnect() {
     if (_state == PttState.disconnected) return;
     stopTalking();
+    // Before hanging up, which forgets who was on the link.
+    _use((node) => _tellPeers(node, PttPresence.leaving));
     _use((node) => node.hangUp());
     _drop('Disconnected.');
   }
@@ -506,6 +576,8 @@ class PttSession extends ChangeNotifier {
     _declined.clear();
     _peers.clear();
     _answered.clear();
+    _heardAt.clear();
+    _lastLink = null;
     _ticks = 0;
     _state = PttState.disconnected;
     _message = message;

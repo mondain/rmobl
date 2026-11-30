@@ -53,6 +53,13 @@ void main() {
       alice.destination,
     );
 
+    expect(alice.tell(bob.destination, PttPresence.leaving), isTrue);
+    drain();
+    expect(
+      events[bob]!.whereType<PttPeer>().last.presence,
+      PttPresence.leaving,
+    );
+
     expect(alice.send(Uint8List.fromList([1, 2, 3])), isTrue);
     drain();
     expect(events[bob]!.whereType<PttPayload>().single.data, [1, 2, 3]);

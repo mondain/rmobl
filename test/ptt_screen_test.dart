@@ -46,6 +46,17 @@ void main() {
     await tester.pump();
   }
 
+  Future<void> linkPeerNamed(WidgetTester tester, String name) async {
+    await connect(tester);
+    harness.transport.deliver(announceFrom(peer));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ListTile, name));
+    await tester.pump();
+    harness.transport.deliver(linked(peer));
+    harness.transport.deliver(payload([3]));
+    await tester.pump();
+  }
+
   String destinationText(WidgetTester tester) => tester
       .widget<TextField>(
         find.widgetWithText(TextField, 'Reticulum destination'),
@@ -364,6 +375,23 @@ void main() {
 
     expect(find.text('Export identity'), findsNothing);
     expect(find.text('Import identity'), findsNothing);
+    await disconnect(tester);
+  });
+
+  testWidgets('shows who disconnected and drops them from the list', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      saved: [Contact(name: 'Ada', destination: peerHex)],
+    );
+    await linkPeerNamed(tester, 'Ada');
+
+    harness.transport.deliver(leavingFrom(peer));
+    await tester.pump();
+
+    expect(find.text('Ada disconnected.'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Ada'), findsNothing);
     await disconnect(tester);
   });
 

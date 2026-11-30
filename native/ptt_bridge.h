@@ -17,6 +17,13 @@ typedef struct rmobl_ptt rmobl_ptt;
 #define RMOBL_PTT_PAYLOAD_CAPACITY 400
 #define RMOBL_PTT_KEY_SIZE 64
 
+/* What one peer tells another about itself. */
+enum rmobl_ptt_presence {
+    RMOBL_PTT_JOINING = 0, /* what an announce means; not sent as a message */
+    RMOBL_PTT_HERE,
+    RMOBL_PTT_LEAVING
+};
+
 enum rmobl_ptt_event {
     RMOBL_PTT_NONE = 0,
     RMOBL_PTT_SEND,     /* data: a packet to write to the interface */
@@ -24,7 +31,9 @@ enum rmobl_ptt_event {
     RMOBL_PTT_LINKED,   /* data: the destination of a peer that answered a call */
     RMOBL_PTT_UNLINKED, /* no data */
     RMOBL_PTT_PAYLOAD,  /* data: bytes the peer sent over the link */
-    RMOBL_PTT_INCOMING  /* data: the destination of a peer that called */
+    RMOBL_PTT_INCOMING, /* data: the destination of a peer that called */
+    RMOBL_PTT_PEER_HERE, /* data: the destination of a peer that says it is there */
+    RMOBL_PTT_PEER_LEFT  /* data: the destination of a peer that says it is leaving */
 };
 
 /* Writes a new private identity for the host to keep. */
@@ -40,6 +49,12 @@ RMOBL_NODE_API int rmobl_ptt_destination(const rmobl_ptt *ptt,
 RMOBL_NODE_API int rmobl_ptt_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms);
 /* Opens a link to a destination, replacing any other. Returns 0 and asks the
  * network for a path when the peer has not been heard. */
+/* Sends one encrypted, signed message to a peer: RMOBL_PTT_HERE or
+ * RMOBL_PTT_LEAVING. Unlike announces, these are not rate limited by transport
+ * nodes. Returns 0 and asks the network for a path when the peer is unknown. */
+RMOBL_NODE_API int rmobl_ptt_tell(rmobl_ptt *ptt,
+    const uint8_t destination[RMOBL_DESTINATION_SIZE], int presence,
+    uint64_t unix_seconds, uint64_t now_ms);
 RMOBL_NODE_API int rmobl_ptt_call(rmobl_ptt *ptt,
     const uint8_t destination[RMOBL_DESTINATION_SIZE], uint64_t unix_seconds, uint64_t now_ms);
 RMOBL_NODE_API int rmobl_ptt_hang_up(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms);

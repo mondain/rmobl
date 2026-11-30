@@ -21,7 +21,7 @@ typedef struct end {
     rmobl_ptt *ptt;
     uint8_t destination[RMOBL_DESTINATION_SIZE];
     /* What the instance has reported. */
-    int peers[ENDS], linked, incoming, unlinked, payloads;
+    int peers[ENDS], here[ENDS], left[ENDS], linked, incoming, unlinked, payloads;
     uint8_t link_peer[RMOBL_DESTINATION_SIZE];
     uint8_t payload[RMOBL_PACKET_CAPACITY];
     size_t payload_size;
@@ -60,11 +60,15 @@ static void drain(void) {
                 moved = 1;
                 if (type == RMOBL_PTT_SEND) {
                     to_relay((uint32_t)i + 1, data, size);
-                } else if (type == RMOBL_PTT_PEER) {
+                } else if (type == RMOBL_PTT_PEER || type == RMOBL_PTT_PEER_HERE ||
+                           type == RMOBL_PTT_PEER_LEFT) {
                     CHECK(size == RMOBL_DESTINATION_SIZE);
+                    int *counts = type == RMOBL_PTT_PEER        ? e->peers
+                                  : type == RMOBL_PTT_PEER_HERE ? e->here
+                                                                : e->left;
                     for (int other = 0; other < ENDS; ++other) {
                         if (memcmp(data, ends[other].destination, size) == 0) {
-                            e->peers[other]++;
+                            counts[other]++;
                         }
                     }
                 } else if (type == RMOBL_PTT_LINKED || type == RMOBL_PTT_INCOMING) {
@@ -110,6 +114,18 @@ static void run(uint64_t milliseconds) {
         }
         drain();
     }
+}
+
+/* Takes the one packet an instance wants sent, without delivering it. */
+static size_t hold(int from, uint8_t wire[RMOBL_PACKET_CAPACITY]) {
+    size_t size;
+    CHECK(rmobl_ptt_next(ends[from].ptt, wire, RMOBL_PACKET_CAPACITY, &size) == RMOBL_PTT_SEND);
+    return size;
+}
+
+static void tell(int from, int to, int presence) {
+    CHECK(rmobl_ptt_tell(ends[from].ptt, ends[to].destination, presence, UNIX_SECONDS, now) == 1);
+    run(1000);
 }
 
 static void talk(int from, int to, const char *text) {
@@ -196,6 +212,35 @@ int main(void) {
     run(2000);
     CHECK(ends[CAROL].linked == 1 && ends[BOB].incoming == 2);
     talk(CAROL, BOB, "from carol");
+
+    /* A message tells one peer that this one is there, or leaving. */
+    tell(ALICE, BOB, RMOBL_PTT_HERE);
+    tell(ALICE, BOB, RMOBL_PTT_HERE);
+    CHECK(ends[BOB].here[ALICE] == 2 && ends[BOB].left[ALICE] == 0);
+    CHECK(ends[CAROL].here[ALICE] == 0);
+    tell(ALICE, BOB, RMOBL_PTT_LEAVING);
+    CHECK(ends[BOB].left[ALICE] == 1 && ends[CAROL].left[ALICE] == 0);
+
+    /* A message that arrives after a newer one is ignored. */
+    uint8_t older[RMOBL_PACKET_CAPACITY], newer[RMOBL_PACKET_CAPACITY];
+    CHECK(rmobl_ptt_tell(ends[ALICE].ptt, ends[BOB].destination, RMOBL_PTT_LEAVING,
+                         UNIX_SECONDS, now) == 1);
+    const size_t older_size = hold(ALICE, older);
+    CHECK(rmobl_ptt_tell(ends[ALICE].ptt, ends[BOB].destination, RMOBL_PTT_HERE,
+                         UNIX_SECONDS, now) == 1);
+    const size_t newer_size = hold(ALICE, newer);
+    to_relay(ALICE + 1, newer, newer_size);
+    run(1000);
+    to_relay(ALICE + 1, older, older_size);
+    run(1000);
+    CHECK(ends[BOB].here[ALICE] == 3 && ends[BOB].left[ALICE] == 1);
+
+    /* Nothing can be told to a destination that has not been heard. */
+    uint8_t stranger[RMOBL_DESTINATION_SIZE] = {1, 2, 3};
+    CHECK(rmobl_ptt_tell(ends[ALICE].ptt, stranger, RMOBL_PTT_HERE, UNIX_SECONDS, now) == 0);
+    CHECK(rmobl_ptt_tell(ends[ALICE].ptt, ends[BOB].destination, RMOBL_PTT_JOINING,
+                         UNIX_SECONDS, now) == 0);
+    run(30000);
 
     for (int i = 0; i < ENDS; ++i) {
         rmobl_ptt_free(ends[i].ptt);

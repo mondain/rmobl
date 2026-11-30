@@ -18,6 +18,8 @@ typedef _CreateNative = _Ptt Function(Pointer<Uint8>);
 typedef _FreeNative = Void Function(_Ptt);
 typedef _TimedNative = Int Function(_Ptt, Uint64, Uint64);
 typedef _Timed = int Function(_Ptt, int, int);
+typedef _TellNative = Int Function(_Ptt, Pointer<Uint8>, Int, Uint64, Uint64);
+typedef _Tell = int Function(_Ptt, Pointer<Uint8>, int, int, int);
 typedef _DataNative = Int Function(_Ptt, Pointer<Uint8>, Size, Uint64, Uint64);
 typedef _Data = int Function(_Ptt, Pointer<Uint8>, int, int, int);
 
@@ -45,6 +47,7 @@ final class _PttLibrary {
       announce = library.lookupFunction<_TimedNative, _Timed>(
         'rmobl_ptt_announce',
       ),
+      tell = library.lookupFunction<_TellNative, _Tell>('rmobl_ptt_tell'),
       call = library
           .lookupFunction<
             Int Function(_Ptt, Pointer<Uint8>, Uint64, Uint64),
@@ -72,6 +75,7 @@ final class _PttLibrary {
   final NativeFinalizer finalizer;
   final int Function(_Ptt, Pointer<Uint8>) destination;
   final _Timed announce;
+  final _Tell tell;
   final int Function(_Ptt, Pointer<Uint8>, int, int) call;
   final _Timed hangUp;
   final _Data send;
@@ -136,14 +140,26 @@ final class NativePttNode implements PttNode, Finalizable {
   }
 
   @override
-  bool call(Uint8List destination) {
+  bool tell(Uint8List destination, PttPresence presence) => _to(
+    destination,
+    (input) => _library.tell(_open, input, presence.index, _unixSeconds, _now),
+  );
+
+  @override
+  bool call(Uint8List destination) => _to(
+    destination,
+    (input) => _library.call(_open, input, _unixSeconds, _now),
+  );
+
+  /// Runs [function] with [destination] copied into native memory.
+  bool _to(Uint8List destination, int Function(Pointer<Uint8>) function) {
     if (destination.length != _destinationSize) {
       throw ArgumentError.value(destination.length, 'destination');
     }
     return using((arena) {
       final input = arena<Uint8>(_destinationSize);
       input.asTypedList(_destinationSize).setAll(0, destination);
-      return _library.call(_open, input, _unixSeconds, _now) == 1;
+      return function(input) == 1;
     });
   }
 
@@ -187,11 +203,13 @@ final class NativePttNode implements PttNode, Finalizable {
     final bytes = Uint8List.fromList(data.asTypedList(size.value));
     return switch (type) {
       1 => PttSend(bytes),
-      2 => PttPeer(bytes),
+      2 => PttPeer(bytes, PttPresence.joining),
       3 => PttLinked(bytes),
       4 => const PttUnlinked(),
       5 => PttPayload(bytes),
       6 => PttIncoming(bytes),
+      7 => PttPeer(bytes, PttPresence.here),
+      8 => PttPeer(bytes, PttPresence.leaving),
       _ => throw StateError('Unknown event $type'),
     };
   });

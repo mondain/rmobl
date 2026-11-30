@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rmobl/ptt/identity_text.dart';
+import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
 
 import 'ptt_fakes.dart';
@@ -65,7 +66,7 @@ void main() {
     transport.deliver(announceFrom(peer));
 
     expect(session.peers, [peerHex]);
-    expect(transport.sentText, ['announce']);
+    expect(transport.sentText, ['here']);
   });
 
   // A restarted peer keeps its destination, but has forgotten this one.
@@ -84,7 +85,7 @@ void main() {
     transport.deliver(announceFrom(peer));
     transport.deliver(announceFrom(peer));
 
-    expect(transport.sentText, ['announce']);
+    expect(transport.sentText, ['here']);
     expect(session.peers, [peerHex]);
     session.disconnect();
   });
@@ -437,7 +438,7 @@ void main() {
 
     session.disconnect();
 
-    expect(transport.sentText, ['payload', 'hangup']);
+    expect(transport.sentText, ['payload', 'leaving', 'hangup']);
     expect(transport.closed, isTrue);
     expect(node.closed, isTrue);
     expect(audio.capturing, isFalse);
@@ -546,5 +547,154 @@ void main() {
     await expectLater(session.importIdentity(Uint8List(64)), throwsStateError);
 
     expect(harness.store.saved, harness.identity);
+  });
+
+  test('disconnecting tells listed peers, linked or not', () async {
+    await connect();
+    transport.deliver(announceFrom(peer));
+    transport.deliver(announceFrom(0x33));
+    node.told.clear();
+
+    session.disconnect();
+
+    expect(node.told, [
+      (peer, PttPresence.leaving),
+      (0x33, PttPresence.leaving),
+    ]);
+  });
+
+  test('disconnecting tells a caller that was never listed', () async {
+    await ring();
+    session.accept(peerHex);
+
+    session.disconnect();
+
+    expect(node.told, [(peer, PttPresence.leaving)]);
+  });
+
+  test('a peer that says it is there is listed, not answered', () async {
+    await connect();
+    transport.sent.clear();
+
+    transport.deliver(hereFrom(peer));
+
+    expect(session.peers, [peerHex]);
+    expect(transport.sentText, isEmpty);
+  });
+
+  test('a peer that leaves is removed', () async {
+    await connect();
+    transport.deliver(announceFrom(peer));
+
+    transport.deliver(leavingFrom(peer));
+
+    expect(session.peers, isEmpty);
+    expect(session.message, 'Connected. Choose a peer.');
+  });
+
+  test('leaving ends the link and says who left', () async {
+    session.contactNames = {peerHex: 'Ada'};
+    await link();
+    await session.startTalking();
+
+    // The link's own close was lost.
+    transport.deliver(leavingFrom(peer));
+
+    expect(node.hangUps, 1);
+    expect(session.linkedPeer, isNull);
+    expect(session.talking, isFalse);
+    expect(session.message, 'Ada disconnected.');
+  });
+
+  test('says who left when the link closed first', () async {
+    await link();
+    transport.deliver(unlinked);
+
+    transport.deliver(leavingFrom(peer));
+
+    expect(session.message, 'The peer disconnected.');
+  });
+
+  test('a caller that leaves is withdrawn', () async {
+    await ring();
+
+    transport.deliver(leavingFrom(peer));
+
+    expect(session.caller, isNull);
+    expect(session.message, 'The peer disconnected.');
+  });
+
+  test('a peer that left is not called again by itself', () async {
+    await link();
+    transport.deliver(leavingFrom(peer));
+    node.calls.clear();
+
+    transport.deliver(announceFrom(peer));
+
+    expect(node.calls, isEmpty);
+    session.select(peerHex);
+    expect(node.calls, [peerHex]);
+  });
+
+  test('a link that closed is not reopened by the next announce', () async {
+    await link();
+    transport.deliver(unlinked);
+    node.calls.clear();
+
+    transport.deliver(hereFrom(peer));
+
+    expect(node.calls, isEmpty);
+  });
+
+  testWidgets('keeps telling listed peers it is there', (tester) async {
+    await connect();
+    transport.deliver(announceFrom(peer));
+    node.told.clear();
+
+    await tester.pump(const Duration(seconds: 29));
+    expect(node.told, isEmpty);
+    await tester.pump(const Duration(seconds: 32));
+
+    expect(node.told, [(peer, PttPresence.here), (peer, PttPresence.here)]);
+    session.disconnect();
+  });
+
+  testWidgets('forgets a peer that falls silent', (tester) async {
+    await connect();
+    transport.deliver(announceFrom(peer));
+
+    await tester.pump(const Duration(seconds: 90));
+    transport.deliver(hereFrom(peer));
+    await tester.pump(const Duration(seconds: 90));
+    expect(session.peers, [peerHex]);
+    await tester.pump(const Duration(seconds: 15));
+
+    expect(session.peers, isEmpty);
+    session.disconnect();
+  });
+
+  testWidgets('ends a link to a peer that falls silent', (tester) async {
+    session.contactNames = {peerHex: 'Ada'};
+    await link();
+
+    await tester.pump(const Duration(seconds: 105));
+
+    expect(node.hangUps, 1);
+    expect(session.linkedPeer, isNull);
+    expect(session.message, 'Ada is no longer reachable.');
+    session.disconnect();
+  });
+
+  testWidgets('audio from the linked peer shows it is still there', (
+    tester,
+  ) async {
+    await link();
+
+    await tester.pump(const Duration(seconds: 90));
+    transport.deliver(payload([pttAudio, 3]));
+    await tester.pump(const Duration(seconds: 90));
+
+    expect(session.linkedPeer, peerHex);
+    session.disconnect();
   });
 }
