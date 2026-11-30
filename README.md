@@ -23,9 +23,10 @@ with the node on a computer reached over USB. Phones reaching a node over
 Wi-Fi or another network have not been tried. The iOS build has not been
 tried with the current code.
 
-The latest release, v0.1.0, predates push-to-talk, the radio and the device
-tests, so the web app at <https://mondain.github.io/rmobl/> does not have
-them. Build from `main` to get what this page describes.
+The web app at <https://mondain.github.io/rmobl/> is built from the latest
+published release. Releases up to v0.1.0 predate push-to-talk, the radio and
+the device tests. Releases do not include an Android package, so build that
+from source.
 
 - [Push-to-talk](#push-to-talk)
 - [Identity](#identity)
