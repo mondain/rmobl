@@ -32,6 +32,7 @@ them. Build from `main` to get what this page describes.
 - [Contacts and other features](#contacts-and-other-features)
 - [Web radio](#web-radio)
 - [Building and testing](#building-and-testing)
+- [Branding and store artwork](#branding-and-store-artwork)
 - [Releases](#releases)
 
 ## Push-to-talk
@@ -337,6 +338,14 @@ emcmake cmake -S native -B build/native-wasm -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/native-wasm
 ctest --test-dir build/native-wasm --output-on-failure
 ```
+
+## Branding and store artwork
+
+The icon and feature graphic sources are in `assets/branding/`, and the
+rendered Google Play images are in `store/google-play/`. See the
+[Google Play artwork notes](store/google-play/README.md) for regenerating them
+and for what is still needed before publishing there, including release
+signing.
 
 ## Releases
 
