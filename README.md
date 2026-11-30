@@ -79,6 +79,10 @@ Review the draft and publish it. A version with a suffix, such as
 `0.2.0-rc.1`, is marked as a prerelease. Android and iOS packages are not
 attached because release signing is not set up.
 
+Publishing a release also deploys the WebAssembly build of its tag to
+<https://mondain.github.io/rmobl/>. Prereleases are not deployed. To
+redeploy a release, run the **Pages** workflow from its tag.
+
 ## Native Opus and Reticulum-C
 
 The CMake project pins [Reticulum-C](https://github.com/mondain/reticulum-c) v0.9.2 and
