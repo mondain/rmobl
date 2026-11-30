@@ -26,6 +26,22 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        externalNativeBuild {
+            cmake {
+                arguments += "-DBUILD_TESTING=OFF"
+                targets += listOf("rmobl_reticulum", "rmobl_opus")
+            }
+        }
+    }
+
+    // Builds the native libraries into the APK. The first build downloads the
+    // pinned Reticulum-C and libopus sources.
+    externalNativeBuild {
+        cmake {
+            path = file("../../native/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {

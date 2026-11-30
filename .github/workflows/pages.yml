@@ -34,6 +34,11 @@ jobs:
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get --enforce-lockfile
+      - name: Build the Reticulum-C web module
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y emscripten
+          tool/build_web_native.sh
       - name: Build
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}

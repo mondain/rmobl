@@ -7,18 +7,34 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'contacts/contact.dart';
 import 'contacts/contacts_screen.dart';
 import 'contacts/contacts_store.dart';
+import 'device/device_tests.dart';
+import 'native/native_check.dart';
+import 'native_licenses.dart';
+import 'radio/radio_platform.dart';
+import 'radio/radio_screen.dart';
 import 'storage/app_storage.dart';
 import 'storage/file_app_storage.dart'
     if (dart.library.js_interop) 'storage/web_app_storage.dart';
 import 'voice_session.dart';
 
-void main() => runApp(const RmoblApp());
+void main() {
+  registerNativeLicenses();
+  runApp(RmoblApp(radio: defaultRadioPlatform()));
+}
 
 class RmoblApp extends StatefulWidget {
-  const RmoblApp({this.contactsStore, this.storage, super.key});
+  const RmoblApp({
+    this.contactsStore,
+    this.storage,
+    this.nativeCheck = checkNativeLibraries,
+    this.radio,
+    super.key,
+  });
 
   final ContactsStore? contactsStore;
   final AppStorage? storage;
+  final Future<NativeStatus?> Function() nativeCheck;
+  final RadioPlatform? radio;
 
   @override
   State<RmoblApp> createState() => _RmoblAppState();
@@ -81,6 +97,8 @@ class _RmoblAppState extends State<RmoblApp> {
         themeMode: _themeMode,
         appearanceEnabled: !_appearanceBusy,
         onAppearanceSelected: _selectAppearance,
+        nativeCheck: widget.nativeCheck,
+        radio: widget.radio,
       ),
     );
   }
@@ -92,6 +110,8 @@ class VoiceScreen extends StatefulWidget {
     required this.themeMode,
     required this.appearanceEnabled,
     required this.onAppearanceSelected,
+    required this.nativeCheck,
+    this.radio,
     super.key,
   });
 
@@ -99,6 +119,8 @@ class VoiceScreen extends StatefulWidget {
   final ThemeMode themeMode;
   final bool appearanceEnabled;
   final Future<void> Function(ThemeMode) onAppearanceSelected;
+  final Future<NativeStatus?> Function() nativeCheck;
+  final RadioPlatform? radio;
 
   @override
   State<VoiceScreen> createState() => _VoiceScreenState();
@@ -137,6 +159,20 @@ class _VoiceScreenState extends State<VoiceScreen> {
     });
   }
 
+  void _openRadio(RadioPlatform radio) {
+    FocusScope.of(context).unfocus();
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => RadioScreen(platform: radio)),
+      ),
+    );
+  }
+
+  void _openDeviceTests(WidgetBuilder builder) {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: builder));
+  }
+
   Future<void> _selectAppearance(ThemeMode mode) async {
     try {
       await widget.onAppearanceSelected(mode);
@@ -156,15 +192,22 @@ class _VoiceScreenState extends State<VoiceScreen> {
     } catch (_) {
       // About and the licenses remain available without the version.
     }
+    final native = await widget.nativeCheck();
     if (!mounted) return;
+    String describe(bool working) => working ? 'working' : 'failed';
     showAboutDialog(
       context: context,
       applicationName: 'RMobl',
       applicationVersion: version,
-      children: const [
-        Text('Voice calls and push-to-talk over Reticulum.'),
-        SizedBox(height: 12),
-        Text('This preview simulates voice sessions on your device.'),
+      children: [
+        const Text('Voice calls and push-to-talk over Reticulum.'),
+        const SizedBox(height: 12),
+        const Text('This preview simulates voice sessions on your device.'),
+        if (native != null) ...[
+          const SizedBox(height: 12),
+          Text('Reticulum-C: ${describe(native.reticulum)}'),
+          Text('libopus: ${describe(native.opus)}'),
+        ],
       ],
     );
   }
@@ -207,11 +250,25 @@ class _VoiceScreenState extends State<VoiceScreen> {
       appBar: AppBar(
         title: const Text('RMobl'),
         actions: [
+          if (widget.radio case final radio?)
+            IconButton(
+              tooltip: 'Radio',
+              onPressed: _session.isIdle ? () => _openRadio(radio) : null,
+              icon: const Icon(Icons.settings_input_antenna),
+            ),
           IconButton(
             tooltip: 'Contacts',
             onPressed: _session.isIdle ? _openContacts : null,
             icon: const Icon(Icons.contacts_outlined),
           ),
+          if (deviceTestsBuilder() case final builder?)
+            IconButton(
+              tooltip: 'Device tests',
+              onPressed: _session.isIdle
+                  ? () => _openDeviceTests(builder)
+                  : null,
+              icon: const Icon(Icons.build_outlined),
+            ),
           PopupMenuButton<ThemeMode>(
             tooltip: 'Appearance',
             icon: const Icon(Icons.brightness_6_outlined),
@@ -247,7 +304,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Local preview · audio and networking disabled',
+                    'Local preview · calls are simulated',
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 20),

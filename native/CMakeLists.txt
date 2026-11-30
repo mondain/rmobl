@@ -50,15 +50,41 @@ else()
     set(rmobl_library_type STATIC)
 endif()
 
-add_library(rmobl_reticulum ${rmobl_library_type} reticulum_bridge.c)
+add_library(rmobl_reticulum ${rmobl_library_type} reticulum_bridge.c node_bridge.c)
 target_compile_features(rmobl_reticulum PRIVATE c_std_11)
 target_include_directories(rmobl_reticulum PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(rmobl_reticulum PRIVATE reticulum_c::reticulum_c)
+
+# Stream framing for the Android TCP transport.
+target_sources(rmobl_reticulum PRIVATE hdlc_bridge.c)
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(hdlc_smoke hdlc_smoke.c)
+    target_link_libraries(hdlc_smoke PRIVATE rmobl_reticulum)
+    add_test(NAME hdlc_smoke COMMAND hdlc_smoke)
+endif()
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_executable(reticulum_smoke reticulum_smoke.c)
     target_link_libraries(reticulum_smoke PRIVATE rmobl_reticulum)
     add_test(NAME reticulum_smoke COMMAND reticulum_smoke)
+
+    add_executable(node_smoke node_smoke.c)
+    target_link_libraries(node_smoke PRIVATE rmobl_reticulum)
+    add_test(NAME node_smoke COMMAND node_smoke)
+endif()
+
+if(EMSCRIPTEN)
+    # The module the web app loads. tool/build_web_native.sh installs it.
+    add_executable(rmobl_web node_bridge.c)
+    target_link_libraries(rmobl_web PRIVATE reticulum_c::reticulum_c)
+    set_target_properties(rmobl_web PROPERTIES OUTPUT_NAME rmobl_reticulum_web)
+    target_link_options(rmobl_web PRIVATE --no-entry
+        "-sMODULARIZE=1" "-sEXPORT_NAME=createRmoblReticulum" "-sENVIRONMENT=web,node"
+        "-sEXPORTED_FUNCTIONS=_rmobl_node_start,_rmobl_node_destination,_rmobl_node_announce,_rmobl_node_read_announce,_malloc,_free")
+    if(BUILD_TESTING)
+        add_test(NAME web_module_smoke COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR}
+            "${CMAKE_CURRENT_SOURCE_DIR}/web_module_smoke.js" "$<TARGET_FILE:rmobl_web>")
+    endif()
 endif()
 
 if(RMOBL_BUILD_OPUS)
