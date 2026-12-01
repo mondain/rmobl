@@ -30,13 +30,13 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += "-DBUILD_TESTING=OFF"
-                targets += listOf("rmobl_reticulum", "rmobl_opus")
+                targets += listOf("rmobl_reticulum", "rmobl_opus", "rmobl_codec2")
             }
         }
     }
 
     // Builds the native libraries into the APK. The first build downloads the
-    // pinned Reticulum-C and libopus sources.
+    // pinned Reticulum-C, libopus and Codec2 sources.
     externalNativeBuild {
         cmake {
             path = file("../../native/CMakeLists.txt")

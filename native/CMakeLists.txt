@@ -9,6 +9,14 @@ if(POLICY CMP0135)
 endif()
 
 option(RMOBL_BUILD_OPUS "Build the RMobl voice codec" ON)
+# Only radio voice uses Codec2: not on the web, and not on iOS, which has no
+# radio yet.
+if(EMSCRIPTEN OR IOS OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(rmobl_codec2_default OFF)
+else()
+    set(rmobl_codec2_default ON)
+endif()
+option(RMOBL_BUILD_CODEC2 "Build the low rate radio voice codec" ${rmobl_codec2_default})
 
 # The mobile bridge needs the protocol core. Platform code will supply I/O.
 set(BUILD_SHARED_LIBS OFF)
@@ -41,6 +49,18 @@ if(RMOBL_BUILD_OPUS)
         URL_HASH SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
     )
     FetchContent_MakeAvailable(opus)
+endif()
+if(RMOBL_BUILD_CODEC2)
+    FetchContent_Declare(codec2
+        GIT_REPOSITORY https://github.com/drowe67/codec2.git
+        GIT_TAG 06d4c11e699b0351765f10398abb4f663a984f36 # 1.2.0
+    )
+    # Only what is linked is built: not its programs and demos.
+    FetchContent_GetProperties(codec2)
+    if(NOT codec2_POPULATED)
+        FetchContent_Populate(codec2)
+        add_subdirectory(${codec2_SOURCE_DIR} ${codec2_BINARY_DIR} EXCLUDE_FROM_ALL)
+    endif()
 endif()
 set(BUILD_TESTING "${rmobl_build_testing}")
 
@@ -119,5 +139,25 @@ if(RMOBL_BUILD_OPUS)
             target_link_options(opus_smoke PRIVATE "-sWASM_ASYNC_COMPILATION=0")
             target_link_options(opus_link_smoke PRIVATE "-sWASM_ASYNC_COMPILATION=0")
         endif()
+    endif()
+endif()
+
+if(RMOBL_BUILD_CODEC2)
+    # Codec2 is LGPL 2.1, so it has its own library, which can be replaced.
+    add_library(rmobl_codec2 ${rmobl_library_type} codec2_codec.c)
+    target_compile_features(rmobl_codec2 PRIVATE c_std_11)
+    target_include_directories(rmobl_codec2 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+    # codec2/version.h is generated into its build directory.
+    target_include_directories(rmobl_codec2 PRIVATE
+        "${codec2_SOURCE_DIR}/src" "${codec2_BINARY_DIR}")
+    target_link_libraries(rmobl_codec2 PRIVATE codec2)
+    if(ANDROID)
+        target_link_options(rmobl_codec2 PRIVATE "-Wl,--exclude-libs,ALL")
+    endif()
+
+    if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+        add_executable(codec2_smoke codec2_smoke.c)
+        target_link_libraries(codec2_smoke PRIVATE rmobl_codec2)
+        add_test(NAME codec2_smoke COMMAND codec2_smoke)
     endif()
 endif()
