@@ -263,9 +263,11 @@ Air time is scarce, so radio timing is slower than with a server:
   minutes, until it disconnects and connects.
 - Both phones must hear each other directly. Reaching peers through a relay, or
   from a radio to a server, has not been tried.
-- **Disconnect** pressed while a Bluetooth connection is still being made may
-  not stop the attempt at once, so the next one can take up to 20 seconds
-  longer.
+- **Disconnect** pressed while a Bluetooth connection is still being made ends
+  the attempt at once on iOS, where this was tried: giving up and connecting
+  again three times in a row worked, by an on-device test. On Android it is
+  built the same way but has not been tried, and the next connection may still
+  take up to 20 seconds longer.
 - Not every failure is explained. Turning
   Bluetooth off while connected, for example, only says that the radio was
   disconnected.
