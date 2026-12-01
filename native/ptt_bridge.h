@@ -43,8 +43,9 @@ RMOBL_NODE_API int rmobl_ptt_new_key(uint8_t key[RMOBL_PTT_KEY_SIZE]);
 RMOBL_NODE_API int rmobl_ptt_messaging_address(const uint8_t key[RMOBL_PTT_KEY_SIZE],
     uint8_t destination[RMOBL_DESTINATION_SIZE]);
 /* Creates an instance with the identity in key, or with a new one, held only in
- * memory, when key is NULL. */
-RMOBL_NODE_API rmobl_ptt *rmobl_ptt_create(const uint8_t *key);
+ * memory, when key is NULL. bitrate is the interface's in bits per second, which
+ * link timeouts and announce limits follow; 0 means a fast network. */
+RMOBL_NODE_API rmobl_ptt *rmobl_ptt_create(const uint8_t *key, uint32_t bitrate);
 RMOBL_NODE_API void rmobl_ptt_free(rmobl_ptt *ptt);
 RMOBL_NODE_API int rmobl_ptt_destination(const rmobl_ptt *ptt,
     uint8_t destination[RMOBL_DESTINATION_SIZE]);

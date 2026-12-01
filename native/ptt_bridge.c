@@ -20,6 +20,8 @@ enum {
     CONTEXT_SIZE = sizeof(presence_context) - 1,
     SIGNED_SIZE = CONTEXT_SIZE + RMOBL_DESTINATION_SIZE + SIGNATURE_AT,
     SENDERS = 32,
+    /* What a link's first hop is given, before the time for one packet. */
+    FIRST_HOP_MS = 6000,
     /* Messages are not retried, so their delivery proofs are not awaited. */
     PROOF_TIMEOUT_MS = 1000
 };
@@ -40,6 +42,7 @@ typedef struct queued_event {
 struct rmobl_ptt {
     rnc_identity identity;
     rnc_node *node;
+    uint32_t bitrate;
     uint8_t destination[RMOBL_DESTINATION_SIZE];
 
     /* The last stamp sent, and the newest accepted from recent senders. */
@@ -129,6 +132,12 @@ static int poll_link(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
     return 1;
 }
 
+/* The first hop's share of the time to establish a link: as the reference, with
+ * one packet at the interface's bitrate added. */
+static uint64_t first_hop_ms(const rmobl_ptt *ptt) {
+    return FIRST_HOP_MS + (uint64_t)RNC_MTU * 8u * 1000u / ptt->bitrate;
+}
+
 static void accept_link(rmobl_ptt *ptt, const rnc_packet *request, uint64_t now_ms) {
     /* One conversation at a time: further requests go unanswered. */
     if (ptt->link != NULL ||
@@ -141,7 +150,10 @@ static void accept_link(rmobl_ptt *ptt, const rnc_packet *request, uint64_t now_
     }
     ptt->outgoing = 0;
     ptt->connected = 0;
-    if (rnc_link_accept(ptt->link, &ptt->identity, ptt->destination, request, now_ms) != RNC_OK ||
+    /* On a fast network the answering side keeps the library's longer wait. */
+    if ((ptt->bitrate < INTERFACE_BITRATE &&
+         rnc_link_configure_establishment(ptt->link, request->hops, first_hop_ms(ptt)) != RNC_OK) ||
+        rnc_link_accept(ptt->link, &ptt->identity, ptt->destination, request, now_ms) != RNC_OK ||
         rnc_link_address(ptt->link, ptt->link_id) != RNC_OK ||
         rnc_node_bind_link_on(ptt->node, ptt->link_id, INTERFACE_ID) != RNC_OK) {
         (void)rnc_node_unbind_link(ptt->node, ptt->link_id);
@@ -290,15 +302,16 @@ int rmobl_ptt_messaging_address(const uint8_t key[RMOBL_PTT_KEY_SIZE],
     return found;
 }
 
-rmobl_ptt *rmobl_ptt_create(const uint8_t *key) {
+rmobl_ptt *rmobl_ptt_create(const uint8_t *key, uint32_t bitrate) {
     rmobl_ptt *ptt = calloc(1, sizeof(*ptt));
     if (ptt == NULL) {
         return NULL;
     }
+    ptt->bitrate = bitrate != 0 ? bitrate : INTERFACE_BITRATE;
     if ((key == NULL ? rnc_identity_generate(&ptt->identity, rmobl_random, NULL)
                      : rnc_identity_from_private(&ptt->identity, key)) != RNC_OK ||
         (ptt->node = rnc_node_new(&ptt->identity, 0, rmobl_random, NULL)) == NULL ||
-        rnc_node_add_interface(ptt->node, INTERFACE_ID, INTERFACE_BITRATE) != RNC_OK ||
+        rnc_node_add_interface(ptt->node, INTERFACE_ID, ptt->bitrate) != RNC_OK ||
         rnc_node_add_destination(ptt->node, &ptt->identity, destination_name, NULL, 0,
                                  ptt->destination) != RNC_OK) {
         rmobl_ptt_free(ptt);
@@ -393,7 +406,7 @@ int rmobl_ptt_call(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_S
     ptt->outgoing = 1;
     ptt->connected = 0;
     memcpy(ptt->peer, destination, sizeof(ptt->peer));
-    opened = rnc_link_configure_establishment(ptt->link, route.hops, 6000) == RNC_OK &&
+    opened = rnc_link_configure_establishment(ptt->link, route.hops, first_hop_ms(ptt)) == RNC_OK &&
              rnc_link_open(ptt->link, &route.announce, now_ms) == RNC_OK &&
              rnc_link_address(ptt->link, ptt->link_id) == RNC_OK &&
              rnc_node_bind_link_on(ptt->node, ptt->link_id, route.interface_id) == RNC_OK;
