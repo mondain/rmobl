@@ -3,11 +3,14 @@
 
 import ctypes
 import ctypes.util
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "assets" / "branding"
 RES = ROOT / "android" / "app" / "src" / "main" / "res"
+IOS_ICONS = ROOT / "ios" / "Runner" / "Assets.xcassets" / "AppIcon.appiconset"
+ARGB32, RGB24 = 0, 1  # cairo_format_t
 
 
 def library(name):
@@ -50,9 +53,9 @@ class Rectangle(ctypes.Structure):
     _fields_ = [("x", double), ("y", double), ("width", double), ("height", double)]
 
 
-def render(sources, output, width, height):
+def render(sources, output, width, height, pixels=ARGB32):
     output.parent.mkdir(parents=True, exist_ok=True)
-    surface = new_surface(0, width, height)  # CAIRO_FORMAT_ARGB32
+    surface = new_surface(pixels, width, height)
     context = new_context(surface)
     viewport = Rectangle(0, 0, width, height)
     try:
@@ -104,6 +107,11 @@ def main():
         render([background, foreground], directory / "ic_launcher.png", legacy, legacy)
         render([background], directory / "ic_launcher_background.png", adaptive, adaptive)
         render([foreground], directory / "ic_launcher_foreground.png", adaptive, adaptive)
+    # iOS rounds the corners itself and rejects icons with an alpha channel.
+    for image in json.loads((IOS_ICONS / "Contents.json").read_text())["images"]:
+        points = float(image["size"].split("x")[0])
+        pixels = round(points * int(image["scale"].removesuffix("x")))
+        render([background, foreground], IOS_ICONS / image["filename"], pixels, pixels, RGB24)
 
 
 if __name__ == "__main__":

@@ -124,7 +124,8 @@ or the app was killed, is removed after about 100 seconds.
 - **One link at a time.** A device with a link ignores other callers, so
   anyone who can reach the node can keep it busy for a while.
 - **No background use.** Leaving the app or switching to **Call**
-  disconnects.
+  disconnects. On Android and iOS the screen stays on while RMobl is in front,
+  so that an idle screen does not end the connection.
 - **RMobl only.** Audio is Opus at 16 kb/s in an encrypted Reticulum link,
   with RMobl's own signaling under the destination name `rmobl.ptt`. See the
   [Sideband interoperability notes](docs/sideband-interop.md).
