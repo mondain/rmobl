@@ -103,7 +103,10 @@ class _PttPanelState extends State<PttPanel> {
     setState(() {
       _devices = devices;
       final wanted = _device?.name ?? _remembered;
-      _device = devices.where((d) => d.name == wanted).firstOrNull;
+      // The same device if it is still there, as two can share a name.
+      _device = devices.contains(_device)
+          ? _device
+          : devices.where((d) => d.name == wanted).firstOrNull;
     });
   }
 
@@ -152,7 +155,7 @@ class _PttPanelState extends State<PttPanel> {
     final serial = widget.serial!;
     unawaited(
       widget.session.open(
-        radioConnection(() => serial.open(device!), settings!),
+        radioConnection(() => openChosen(serial, device!), settings!),
       ),
     );
   }

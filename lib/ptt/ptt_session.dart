@@ -148,7 +148,8 @@ class PttSession extends ChangeNotifier {
     // So that two radios are never open at once.
     if (via.radio) _released = done.future;
     try {
-      if (released != null) await released;
+      // A server need not wait for a radio.
+      if (via.radio && released != null) await released;
       if (connection == _connection) await _start(via, connection);
     } finally {
       done.complete();
@@ -621,6 +622,7 @@ class PttSession extends ChangeNotifier {
   /// Releases the connection without sending anything more. A radio is still
   /// sending what it was given, so it is waited for.
   void _drop(String message) {
+    if (_state == PttState.connecting) _via.abandon?.call();
     final connection = ++_connection;
     _talk++;
     _ticker?.cancel();

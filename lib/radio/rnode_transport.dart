@@ -48,6 +48,7 @@ class RNodeTransport implements PacketTransport {
   final _air = Queue<Duration>();
   Timer? _transmitting;
   Completer<void>? _drained;
+  bool _wrote = false;
   Future<void>? _closing;
   bool _lost = false;
 
@@ -65,6 +66,7 @@ class RNodeTransport implements PacketTransport {
   void _write() {
     if (!_lost && _awaiting == null && _queue.isNotEmpty) {
       final packet = _queue.removeFirst();
+      _wrote = true;
       _awaiting = Timer(readyWait(_bitrate), () {
         _awaiting = null;
         _write();
@@ -120,7 +122,8 @@ class RNodeTransport implements PacketTransport {
   Future<void> close() => _closing ??= _close();
 
   Future<void> _close() async {
-    if (!_lost) {
+    // With nothing sent there is nothing to wait for.
+    if (!_lost && (_wrote || _queue.isNotEmpty)) {
       final drained = _drained = Completer<void>();
       final finished = Completer<void>();
       Timer? margin;

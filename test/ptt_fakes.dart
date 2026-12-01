@@ -283,6 +283,7 @@ class MemoryContactsStore implements ContactsStore {
 class FakeSerialDevices implements SerialDevices {
   List<SerialDevice> devices = [(id: 1, name: 'T-Echo'), (id: 2, name: 'XIAO')];
   int opens = 0;
+  SerialDevice? opened;
 
   /// The radio most recently opened.
   late FakeRNode radio;
@@ -292,6 +293,11 @@ class FakeSerialDevices implements SerialDevices {
 
   @override
   Future<ByteLink> open(SerialDevice device) async {
+    // A device that has been replugged is only known by its new number.
+    if (!devices.contains(device)) {
+      throw const ConnectionException('The USB device is no longer attached');
+    }
+    opened = device;
     opens++;
     return radio = FakeRNode();
   }

@@ -45,6 +45,7 @@ class PttConnection {
     this.timing = PttTiming.server,
     this.radio = false,
     this.lostMessage = 'The connection closed.',
+    this.abandon,
   });
 
   /// Throws a [ConnectionException] when it can say why it failed.
@@ -57,4 +58,7 @@ class PttConnection {
   /// A radio carries no voice yet, and takes time to let go of.
   final bool radio;
   final String lostMessage;
+
+  /// Called when an [open] still under way is no longer wanted.
+  final void Function()? abandon;
 }

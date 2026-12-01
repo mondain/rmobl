@@ -253,4 +253,32 @@ void main() {
     expect(textOf(tester, 'Frequency (MHz)'), '');
     expect(textOf(tester, 'TX power (dBm)'), '');
   });
+
+  testWidgets('connects again after the radio is replugged', (tester) async {
+    await open(tester);
+    await prepare(tester);
+    await connect(tester);
+    serial.radio.unplug();
+    await tester.pump();
+    expect(find.text('The radio was disconnected.'), findsOneWidget);
+
+    // Android gives a replugged device a new number.
+    serial.devices = [(id: 9, name: 'T-Echo'), (id: 2, name: 'XIAO')];
+    await connect(tester);
+
+    expect(serial.opened, (id: 9, name: 'T-Echo'));
+    expect(find.text(localHex), findsOneWidget);
+    await disconnect(tester);
+  });
+
+  testWidgets('says when the chosen radio has gone', (tester) async {
+    await open(tester);
+    await prepare(tester);
+    serial.devices = [];
+
+    await connect(tester);
+
+    expect(find.text('The USB device is no longer attached.'), findsOneWidget);
+    expect(serial.opens, 0);
+  });
 }

@@ -191,4 +191,15 @@ void main() {
 
     expect(() => transport.send(packet(1)), throwsStateError);
   });
+
+  testWidgets('turns off at once when nothing was sent', (tester) async {
+    final transport = await open(tester);
+    var closed = false;
+    transport.close().then((_) => closed = true);
+
+    await tester.pump(const Duration(milliseconds: 1));
+
+    expect(off(), isTrue);
+    expect(closed, isTrue);
+  });
 }

@@ -12,11 +12,19 @@ PttConnection radioConnection(
   Duration settle = const Duration(seconds: 2),
 }) {
   final bitrate = radioBitrate(settings);
+  var abandoned = false;
   return PttConnection(
     open: () async {
-      final radio = await RNode.start(await link(), settings, settle: settle);
+      abandoned = false;
+      final radio = await RNode.start(
+        await link(),
+        settings,
+        settle: settle,
+        cancelled: () => abandoned,
+      );
       return RNodeTransport(radio, bitrate: bitrate);
     },
+    abandon: () => abandoned = true,
     bitrate: bitrate,
     timing: PttTiming.radio,
     radio: true,

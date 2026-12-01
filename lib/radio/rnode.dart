@@ -68,13 +68,19 @@ class RNode {
 
   /// Detects the device on [link] and turns its radio on with [settings].
   /// Closes [link] on failure. [settle] allows for boards that restart when
-  /// their port is opened.
+  /// their port is opened. Once [cancelled] returns true, nothing more is set
+  /// and the radio is not turned on.
   static Future<RNode> start(
     ByteLink link,
     RadioSettings settings, {
     Duration settle = const Duration(seconds: 2),
     Duration timeout = const Duration(seconds: 5),
+    bool Function()? cancelled,
   }) async {
+    void proceed() {
+      if (cancelled?.call() ?? false) throw const RNodeException('Cancelled');
+    }
+
     final radio = RNode._(link);
     radio._subscription = link.incoming.listen(
       radio._receive,
@@ -85,8 +91,10 @@ class RNode {
       final problem = settings.problem;
       if (problem != null) throw RNodeException(problem);
       await Future<void>.delayed(settle);
+      proceed();
       await radio._identify(timeout);
-      await radio._configure(settings, timeout);
+      proceed();
+      await radio._configure(settings, timeout, proceed);
       return radio;
     } catch (_) {
       await radio.stop();
@@ -143,7 +151,11 @@ class RNode {
     }
   }
 
-  Future<void> _configure(RadioSettings settings, Duration timeout) async {
+  Future<void> _configure(
+    RadioSettings settings,
+    Duration timeout,
+    void Function() proceed,
+  ) async {
     final wanted = <int, (String, List<int>)>{
       _frequency: ('frequency', _uint32(settings.frequency)),
       _bandwidth: ('bandwidth', _uint32(settings.bandwidth)),
@@ -162,7 +174,10 @@ class RNode {
     });
     for (final MapEntry(key: command, value: (_, data)) in wanted.entries) {
       // The limits must be in place before anything can be transmitted.
-      if (command == _radioState) await _limitAirtime(settings);
+      if (command == _radioState) {
+        await _limitAirtime(settings);
+        proceed();
+      }
       await _command(command, data);
     }
     await reply.timeout(

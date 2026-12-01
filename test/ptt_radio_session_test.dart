@@ -277,4 +277,60 @@ void main() {
     await tester.pump(const Duration(seconds: 11));
     await closing;
   });
+
+  test('a server does not wait for an abandoned radio', () async {
+    final opening = Completer<PacketTransport>();
+    unawaited(session.open(radio(open: () => opening.future)));
+    await Future<void>.delayed(Duration.zero);
+    session.disconnect();
+
+    await session.connect('hub', '4242');
+
+    expect(session.state, PttState.connected);
+    expect(harness.address, 'hub:4242');
+    opening.complete(FakeTransport());
+  });
+
+  test('tells an opening connection to stop', () async {
+    var abandoned = 0;
+    final opening = Completer<PacketTransport>();
+    final first = session.open(
+      PttConnection(
+        open: () => opening.future,
+        abandon: () => abandoned++,
+        radio: true,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(abandoned, 0);
+
+    session.disconnect();
+    expect(abandoned, 1);
+    opening.complete(transport);
+    await first;
+  });
+
+  testWidgets('does not turn the radio on after being abandoned', (
+    tester,
+  ) async {
+    final device = FakeRNode();
+    final connection = radioConnection(() async => device, settings);
+    Object? failure;
+    connection.open().then<void>((_) {}, onError: (Object e) => failure = e);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    connection.abandon!();
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(failure, isA<ConnectionException>());
+    expect(
+      device.written.any((f) => f.command == 6 && f.data.first == 1),
+      isFalse,
+    );
+    expect(
+      device.written.any((f) => f.command >= 1 && f.command <= 5),
+      isFalse,
+    );
+    expect(device.closed, isTrue);
+  });
 }
