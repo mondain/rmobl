@@ -29,6 +29,7 @@ void main() {
       radio: defaultRadioPlatform(),
       createPtt: defaultPtt(),
       serialDevices: defaultSerialDevices(),
+      bluetoothDevices: defaultBluetoothDevices(),
     ),
   );
 }

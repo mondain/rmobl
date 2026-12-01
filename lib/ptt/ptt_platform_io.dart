@@ -6,6 +6,7 @@ import '../native/hdlc.dart';
 import '../native/native_library.dart';
 import '../native/ptt_node.dart';
 import '../network/tcp_transport.dart';
+import '../radio/channel_ble_serial.dart';
 import '../radio/channel_usb_serial.dart';
 import '../radio/serial_devices.dart';
 import 'channel_identity_files.dart';
@@ -35,3 +36,7 @@ PttSession Function()? createPtt() {
 /// iOS offers apps no USB serial devices.
 SerialDevices? createSerialDevices() =>
     Platform.isAndroid && hasNativeLibraries ? const ChannelUsbSerial() : null;
+
+/// iOS comes later.
+SerialDevices? createBluetoothDevices() =>
+    Platform.isAndroid && hasNativeLibraries ? const ChannelBleSerial() : null;

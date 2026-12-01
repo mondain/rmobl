@@ -9,3 +9,6 @@ PttSession Function()? defaultPtt() => platform.createPtt();
 
 /// USB radios, or null where the platform cannot reach them.
 SerialDevices? defaultSerialDevices() => platform.createSerialDevices();
+
+/// Paired Bluetooth radios, or null where the platform cannot reach them.
+SerialDevices? defaultBluetoothDevices() => platform.createBluetoothDevices();
