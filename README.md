@@ -2,8 +2,8 @@
 
 A voice app for [Reticulum](https://github.com/markqvist/Reticulum), built
 with [Flutter](https://github.com/flutter/flutter). It has live push-to-talk
-between RMobl installs through a Reticulum node on TCP, tried on Android and
-built but not yet tried on iOS.
+between RMobl installs through a Reticulum node on TCP, tried between Android
+and iOS devices.
 
 It is early software. Full-duplex calls are still simulated, and RMobl does
 not yet talk to Sideband or LXST.
@@ -12,17 +12,17 @@ not yet talk to Sideband or LXST.
 
 | Feature | Android | Web | iOS |
 | --- | --- | --- | --- |
-| Push-to-talk with live audio | Yes | Simulated | Built, not yet tried |
+| Push-to-talk with live audio | Yes | Simulated | Yes |
 | Calls | Simulated | Simulated | Simulated |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
 | Announces through a USB radio | No | Chrome and Edge | No |
 | Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
 
-Push-to-talk has been tried by hand on a Pixel 10 Pro XL and a Pixel 4 XL,
-with the node on a computer reached over USB. Phones reaching a node over
-Wi-Fi or another network have not been tried, and neither has anything marked
-"Built, not yet tried".
+Push-to-talk has been tried by hand between Android and iOS devices through a
+Reticulum node reached over Wi-Fi, and between a Pixel 10 Pro XL and a Pixel 4
+XL, with the node on a computer reached over USB. Other networks have not been
+tried, and neither has anything marked "Built, not yet tried".
 
 The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
@@ -380,6 +380,12 @@ rendered Google Play images are in `store/google-play/`. See the
 [Google Play artwork notes](store/google-play/README.md) for regenerating them
 and for what is still needed before publishing there, including release
 signing.
+
+`store/app-store/` holds App Store screenshots for the iPhone 6.9-inch
+(`iphone-6.9/`) and iPad 13-inch (`ipad-13/`) sizes: connect, peers, linked,
+receiving, contacts, and dark mode. Take new ones if the UI changes, and avoid
+showing real contact addresses or private keys. These images alone do not make
+the app ready for the App Store.
 
 ## Releases
 

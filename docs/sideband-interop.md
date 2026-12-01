@@ -35,8 +35,8 @@ and LXST implementation source out of the adapter’s inputs.
 | Linux Debug | Six host smoke tests passed. |
 | Standalone WebAssembly with [Emscripten](https://github.com/emscripten-core/emscripten) and [Node](https://github.com/nodejs/node) | The Opus codec and encrypted-link smoke tests passed. |
 | Android NDK | The native libraries built for ARM64 and x86-64. |
-| iOS | The app links the libraries statically. No build or push-to-talk result recorded here yet. |
-| RMobl to RMobl push-to-talk on phones | Worked in a hand test on a Pixel 10 Pro XL (Android 17) and a Pixel 4 XL (Android 13), with `rnsd` reached over USB. |
+| iOS | The app links the libraries statically. Push-to-talk between Android and iOS devices through a Reticulum node reached over Wi-Fi worked in a hand test. |
+| RMobl to RMobl push-to-talk on Android phones | Worked in a hand test on a Pixel 10 Pro XL (Android 17) and a Pixel 4 XL (Android 13), with `rnsd` reached over USB. |
 | Sideband identity backup | Imported; see below. |
 | Live Sideband calls or push-to-talk | Pending. No stock peer has been observed. |
 
