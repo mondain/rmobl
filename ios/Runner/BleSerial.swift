@@ -174,6 +174,8 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
 
   private func scan() {
     guard let manager = central else { return }
+    // Only what this scan finds: a radio seen before may since have gone.
+    known = [:]
     names = [:]
     manager.scanForPeripherals(withServices: [uartService], options: nil)
     let end = DispatchWorkItem { [weak self] in self?.finishScan() }
@@ -373,14 +375,16 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
 
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
     let state = central.state
+    // Any state but this one has lost the connection, a reset included.
+    if state != .poweredOn, let current = link {
+      fail(current, state == .poweredOff ? "off" : "unreachable")
+    }
+    // Still to settle, so what is waiting goes on waiting.
     if state == .unknown || state == .resetting { return }
     let waiting = settling
     settling = []
     for action in waiting { action(state) }
-    if state != .poweredOn {
-      if let code = refusal(state) { abandonScan(code) }
-      if let current = link { fail(current, "off") }
-    }
+    if state != .poweredOn, let code = refusal(state) { abandonScan(code) }
   }
 
   func centralManager(
