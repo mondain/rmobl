@@ -76,6 +76,10 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
   private var listing: [FlutterResult] = []
   private var scanEnd: DispatchWorkItem?
 
+  /// Peripherals we cancelled, whose disconnect has yet to be reported. That
+  /// report belongs to the link that was ended, not to one opened since.
+  private var cancelled: Set<UUID> = []
+
   /// Identifies the open that may still go ahead once Bluetooth has settled.
   private var pendingOpen: UUID?
 
@@ -347,6 +351,9 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
     if let notify = current.notify, current.peripheral.state == .connected {
       current.peripheral.setNotifyValue(false, for: notify)
     }
+    if current.peripheral.state == .connected || current.peripheral.state == .disconnecting {
+      cancelled.insert(current.peripheral.identifier)
+    }
     central?.cancelPeripheralConnection(current.peripheral)
     let closing = current.closing
     current.closing = []
@@ -413,6 +420,7 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
   func centralManager(
     _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
   ) {
+    if cancelled.remove(peripheral.identifier) != nil { return }
     guard let current = link, current.peripheral === peripheral else { return }
     fail(current, code(for: error, otherwise: "unreachable"))
   }
