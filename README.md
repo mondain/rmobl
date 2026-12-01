@@ -16,7 +16,7 @@ not yet talk to Sideband or LXST.
 | Calls | Simulated | Simulated | Simulated |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
-| Push-to-talk connection over a USB RNode, without voice | Built, not yet tried | No | No |
+| Push-to-talk connection over a USB or Bluetooth RNode, without voice | Built, not yet tried | No | No |
 | Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No |
 | Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
 
@@ -31,7 +31,7 @@ the device tests. Releases do not include Android or iOS packages, so build
 those from source.
 
 - [Push-to-talk](#push-to-talk)
-- [Over a USB RNode](#over-a-usb-rnode)
+- [Over an RNode radio](#over-an-rnode-radio)
 - [Identity](#identity)
 - [Contacts and other features](#contacts-and-other-features)
 - [Web radio](#web-radio)
@@ -132,20 +132,29 @@ A device that comes back is not called again by itself; choose it to call it.
   with RMobl's own signaling under the destination name `rmobl.ptt`. See the
   [Sideband interoperability notes](docs/sideband-interop.md).
 
-## Over a USB RNode
+## Over an RNode radio
 
-On Android, push-to-talk can use an RNode LoRa radio on USB in place of a
-server. It finds and links peers only: **there is no voice over radio yet**.
-This has been tested in software, not yet on radio hardware.
+On Android, push-to-talk can use an RNode LoRa radio, on USB or Bluetooth LE,
+in place of a server. It finds and links peers only: **there is no voice over
+radio yet**. This has been tested in software, not yet on the air. On a Pixel 10
+Pro XL, a paired RNode was listed under **Bluetooth radio**; the app has not
+yet connected to it.
 
 Each phone needs its own radio, in range of the other's. A stock RNode needs
 firmware 1.52 or newer. A board running
 [Reticulum-C](https://github.com/mondain/reticulum-c) must be set to
 `mode rnode`.
 
-1. Attach the radio, select **Push to talk**, then **USB radio**.
+1. Select **Push to talk**, then how the radio is reached:
+   - **USB radio:** attach it first.
+   - **Bluetooth radio:** pair it first, in Android's Bluetooth settings.
+     Reticulum-C boards advertise only once a PIN is set
+     (`set ble.pin 123456`, with your own six digits). Close other apps that use
+     the radio, such as Sideband: Android lets two apps share one Bluetooth link,
+     and RMobl cannot tell that another is driving the radio.
 2. Choose the device, and allow access when Android asks. **Refresh** looks
-   again.
+   again. Only paired devices whose name starts with "RNode" are listed for
+   Bluetooth.
 3. Enter the frequency, bandwidth, spreading factor, coding rate and transmit
    power, the same on both radios. There are no defaults, so use only values you
    are allowed to transmit with where you are. The airtime limits are optional,
