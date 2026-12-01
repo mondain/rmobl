@@ -179,7 +179,7 @@ void main() {
     await tap(tester, 'Refresh');
     expect(find.text('No USB device found.'), findsOneWidget);
 
-    serial.devices = [(id: 3, name: 'Heltec')];
+    serial.devices = [(id: '3', name: 'Heltec')];
     await tap(tester, 'Refresh');
 
     expect(find.text('Heltec'), findsOneWidget);
@@ -263,10 +263,10 @@ void main() {
     expect(find.text('The radio was disconnected.'), findsOneWidget);
 
     // Android gives a replugged device a new number.
-    serial.devices = [(id: 9, name: 'T-Echo'), (id: 2, name: 'XIAO')];
+    serial.devices = [(id: '9', name: 'T-Echo'), (id: '2', name: 'XIAO')];
     await connect(tester);
 
-    expect(serial.opened, (id: 9, name: 'T-Echo'));
+    expect(serial.opened, (id: '9', name: 'T-Echo'));
     expect(find.text(localHex), findsOneWidget);
     await disconnect(tester);
   });

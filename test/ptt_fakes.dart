@@ -281,7 +281,16 @@ class MemoryContactsStore implements ContactsStore {
 }
 
 class FakeSerialDevices implements SerialDevices {
-  List<SerialDevice> devices = [(id: 1, name: 'T-Echo'), (id: 2, name: 'XIAO')];
+  List<SerialDevice> devices = [
+    (id: '1', name: 'T-Echo'),
+    (id: '2', name: 'XIAO'),
+  ];
+
+  @override
+  String missing = 'The USB device is no longer attached';
+
+  /// Thrown by [list] when set.
+  Object? listFailure;
   int opens = 0;
   SerialDevice? opened;
 
@@ -289,13 +298,16 @@ class FakeSerialDevices implements SerialDevices {
   late FakeRNode radio;
 
   @override
-  Future<List<SerialDevice>> list() async => devices;
+  Future<List<SerialDevice>> list() async {
+    if (listFailure case final failure?) throw failure;
+    return devices;
+  }
 
   @override
   Future<ByteLink> open(SerialDevice device) async {
     // A device that has been replugged is only known by its new number.
     if (!devices.contains(device)) {
-      throw const ConnectionException('The USB device is no longer attached');
+      throw ConnectionException(missing);
     }
     opened = device;
     opens++;
