@@ -41,11 +41,15 @@ class RmoblApp extends StatefulWidget {
     this.radio,
     this.createPtt,
     this.serialDevices,
+    this.bluetoothDevices,
     super.key,
   });
 
   /// USB radios, where the platform can reach them.
   final SerialDevices? serialDevices;
+
+  /// Paired Bluetooth radios, where the platform can reach them.
+  final SerialDevices? bluetoothDevices;
   final ContactsStore? contactsStore;
   final AppStorage? storage;
   final Future<NativeStatus?> Function() nativeCheck;
@@ -118,6 +122,7 @@ class _RmoblAppState extends State<RmoblApp> {
         createPtt: widget.createPtt,
         connectionStore: ConnectionStore(_storage),
         serialDevices: widget.serialDevices,
+        bluetoothDevices: widget.bluetoothDevices,
       ),
     );
   }
@@ -134,11 +139,15 @@ class VoiceScreen extends StatefulWidget {
     this.radio,
     this.createPtt,
     this.serialDevices,
+    this.bluetoothDevices,
     super.key,
   });
 
   final ConnectionStore connectionStore;
   final SerialDevices? serialDevices;
+
+  /// Paired Bluetooth radios, where the platform can reach them.
+  final SerialDevices? bluetoothDevices;
   final ContactsStore contactsStore;
   final ThemeMode themeMode;
   final bool appearanceEnabled;
@@ -551,6 +560,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       session: ptt,
                       store: widget.connectionStore,
                       serial: widget.serialDevices,
+                      bluetooth: widget.bluetoothDevices,
                       names: _names,
                       onAlwaysAccept: (caller) =>
                           unawaited(_alwaysAccept(caller)),

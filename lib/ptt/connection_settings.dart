@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import '../storage/app_storage.dart';
 
-enum ConnectionKind { server, usbRadio }
+enum ConnectionKind { server, usbRadio, bluetoothRadio }
 
 /// What was last used to connect, as typed, so that it can be filled in again.
 /// Nothing connects because of it.
@@ -12,6 +12,7 @@ class ConnectionSettings {
     this.host = '',
     this.port = '4242',
     this.device = '',
+    this.bluetoothDevice = '',
     this.frequency = '',
     this.bandwidth = '',
     this.spreadingFactor = '',
@@ -25,12 +26,13 @@ class ConnectionSettings {
     String text(String key, [String otherwise = '']) =>
         json[key] is String ? json[key]! as String : otherwise;
     return ConnectionSettings(
-      kind: json['kind'] == ConnectionKind.usbRadio.name
-          ? ConnectionKind.usbRadio
-          : ConnectionKind.server,
+      kind:
+          ConnectionKind.values.asNameMap()[json['kind']] ??
+          ConnectionKind.server,
       host: text('host'),
       port: text('port', '4242'),
       device: text('device'),
+      bluetoothDevice: text('bluetoothDevice'),
       frequency: text('frequency'),
       bandwidth: text('bandwidth'),
       spreadingFactor: text('spreadingFactor'),
@@ -44,8 +46,8 @@ class ConnectionSettings {
   final ConnectionKind kind;
   final String host, port;
 
-  /// The name of the USB device.
-  final String device;
+  /// The names of the USB device and of the Bluetooth one.
+  final String device, bluetoothDevice;
   final String frequency, bandwidth, spreadingFactor, codingRate, txPower;
   final String airtimeShort, airtimeLong;
 
@@ -54,6 +56,7 @@ class ConnectionSettings {
     'host': host,
     'port': port,
     'device': device,
+    'bluetoothDevice': bluetoothDevice,
     'frequency': frequency,
     'bandwidth': bandwidth,
     'spreadingFactor': spreadingFactor,
