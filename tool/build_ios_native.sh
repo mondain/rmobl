@@ -7,6 +7,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+# Said outright: with Makefiles, a bare --parallel puts no limit on the jobs.
+jobs="$(sysctl -n hw.ncpu)"
 
 for sdk in iphoneos iphonesimulator; do
     # Not the Xcode generator: when cross compiling, Codec2 first builds a code
@@ -17,7 +19,7 @@ for sdk in iphoneos iphonesimulator; do
         -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" \
         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
         -DBUILD_TESTING=OFF
-    cmake --build "$build" --parallel \
+    cmake --build "$build" --parallel "$jobs" \
         --target rmobl_reticulum rmobl_opus rmobl_codec2
     out="$root/ios/native/$sdk"
     mkdir -p "$out"
