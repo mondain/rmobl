@@ -298,7 +298,10 @@ class PttSession extends ChangeNotifier {
     // Whoever left is not called again until chosen again.
     if (_target == peer) _target = null;
     if (related) {
-      _message = '${contactNames[peer] ?? 'The peer'} $what';
+      // It is not called back by itself.
+      _message =
+          '${contactNames[peer] ?? 'The peer'} $what '
+          'When it returns, choose it to call again.';
     }
     if (engaged) {
       // In case the link's own close was lost.

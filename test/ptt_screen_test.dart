@@ -31,7 +31,7 @@ void main() {
 
   Future<void> connect(WidgetTester tester) async {
     await tester.enterText(find.widgetWithText(TextField, 'Host'), 'hub');
-    await tester.tap(find.text('Connect'));
+    await tester.tap(find.text('Connect to server'));
     await tester.pump();
   }
 
@@ -66,7 +66,7 @@ void main() {
 
   // Connected sessions hold a timer, so each test disconnects.
   Future<void> disconnect(WidgetTester tester) async {
-    await tester.tap(find.text('Disconnect'));
+    await tester.tap(find.text('Disconnect from server'));
     await tester.pump();
   }
 
@@ -74,13 +74,13 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    expect(find.text('Connect'), findsOneWidget);
+    expect(find.text('Connect to server'), findsOneWidget);
     expect(find.text('Live push-to-talk over Reticulum'), findsOneWidget);
 
     await tester.tap(find.text('Call'));
     await tester.pump();
 
-    expect(find.text('Connect'), findsNothing);
+    expect(find.text('Connect to server'), findsNothing);
     expect(find.text('Local preview · calls are simulated'), findsOneWidget);
   });
 
@@ -482,7 +482,10 @@ void main() {
     harness.transport.deliver(leavingFrom(peer));
     await tester.pump();
 
-    expect(find.text('Ada disconnected.'), findsOneWidget);
+    expect(
+      find.text('Ada disconnected. When it returns, choose it to call again.'),
+      findsOneWidget,
+    );
     expect(find.widgetWithText(ListTile, 'Ada'), findsNothing);
     await disconnect(tester);
   });
@@ -518,7 +521,7 @@ void main() {
     await tester.pump();
 
     expect(harness.transport.closed, isTrue);
-    expect(find.text('Connect'), findsOneWidget);
+    expect(find.text('Connect to server'), findsOneWidget);
   });
 
   testWidgets('leaving push-to-talk mode disconnects', (tester) async {

@@ -603,7 +603,10 @@ void main() {
     expect(node.hangUps, 1);
     expect(session.linkedPeer, isNull);
     expect(session.talking, isFalse);
-    expect(session.message, 'Ada disconnected.');
+    expect(
+      session.message,
+      'Ada disconnected. When it returns, choose it to call again.',
+    );
   });
 
   test('says who left when the link closed first', () async {
@@ -612,7 +615,10 @@ void main() {
 
     transport.deliver(leavingFrom(peer));
 
-    expect(session.message, 'The peer disconnected.');
+    expect(
+      session.message,
+      'The peer disconnected. When it returns, choose it to call again.',
+    );
   });
 
   test('a caller that leaves is withdrawn', () async {
@@ -621,7 +627,10 @@ void main() {
     transport.deliver(leavingFrom(peer));
 
     expect(session.caller, isNull);
-    expect(session.message, 'The peer disconnected.');
+    expect(
+      session.message,
+      'The peer disconnected. When it returns, choose it to call again.',
+    );
   });
 
   test('a peer that left is not called again by itself', () async {
@@ -681,7 +690,10 @@ void main() {
 
     expect(node.hangUps, 1);
     expect(session.linkedPeer, isNull);
-    expect(session.message, 'Ada is no longer reachable.');
+    expect(
+      session.message,
+      'Ada is no longer reachable. When it returns, choose it to call again.',
+    );
     session.disconnect();
   });
 
