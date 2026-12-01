@@ -78,7 +78,7 @@ An Android emulator reaches the computer's `127.0.0.1` at `10.0.2.2`.
 ### Talk
 
 1. On each device, select **Push to talk**, enter the host and port, and
-   select **Connect**.
+   select **Connect to server**.
 2. On one device, tap the other in the list, type its destination, or choose
    it with the contacts button at the end of the destination box.
 3. The other device shows the caller with **Accept**, **Decline** and
@@ -111,6 +111,7 @@ disconnecting. A device that disconnects, switches to **Call** or leaves the
 app is removed from the others' lists, any link to it ends, and they show that
 it disconnected. One that goes silent, for example because it lost the network
 or the app was killed, is removed after about 100 seconds.
+A device that comes back is not called again by itself; choose it to call it.
 
 ### Limits
 

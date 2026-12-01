@@ -81,7 +81,9 @@ class _PttPanelState extends State<PttPanel> {
           onPressed: disconnected
               ? () => unawaited(session.connect(_host.text, _port.text))
               : session.disconnect,
-          child: Text(disconnected ? 'Connect' : 'Disconnect'),
+          child: Text(
+            disconnected ? 'Connect to server' : 'Disconnect from server',
+          ),
         ),
         if (disconnected)
           Row(

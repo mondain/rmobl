@@ -105,7 +105,7 @@ void main() {
     await tester.tap(find.text('Push to talk'));
     await tester.pump();
     await tester.enterText(find.widgetWithText(TextField, 'Host'), 'hub');
-    await tester.tap(find.text('Connect'));
+    await tester.tap(find.text('Connect to server'));
     await tester.pump();
 
     await tester.tap(choose);
@@ -114,7 +114,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(harness.node.calls, hasLength(1));
-    await tester.tap(find.text('Disconnect'));
+    await tester.tap(find.text('Disconnect from server'));
     await tester.pump();
   });
 }
