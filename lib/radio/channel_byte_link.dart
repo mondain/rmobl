@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../network/packet_transport.dart';
 import 'byte_link.dart';
 
 /// The bytes of the device that platform code has open: received on [data],
@@ -24,9 +25,15 @@ class ChannelByteLink implements ByteLink {
   @override
   Stream<Uint8List> get incoming => _incoming.stream;
 
+  /// A write only fails once the device is gone or no longer takes bytes.
   @override
-  Future<void> write(Uint8List bytes) =>
-      _methods.invokeMethod<void>('write', bytes);
+  Future<void> write(Uint8List bytes) async {
+    try {
+      await _methods.invokeMethod<void>('write', bytes);
+    } on PlatformException {
+      throw const ConnectionException('The radio was disconnected');
+    }
+  }
 
   @override
   Future<void> close() => _closing ??= _close();

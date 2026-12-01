@@ -13,17 +13,22 @@ void main() {
   const device = (id: 'CF:00:00:00:00:01', name: 'RNode 0001');
   final calls = <MethodCall>[];
   String? failure;
+  String? writeFailure;
   MockStreamHandlerEventSink? sink;
 
   setUp(() {
     calls.clear();
     failure = null;
+    writeFailure = null;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(methods, (call) async {
       calls.add(call);
       if (call.method != 'write' && call.method != 'close') {
         if (failure != null) throw PlatformException(code: failure!);
+      }
+      if (call.method == 'write' && writeFailure != null) {
+        throw PlatformException(code: writeFailure!);
       }
       if (call.method == 'list') {
         return [
@@ -112,6 +117,20 @@ void main() {
 
     await done.future.timeout(const Duration(seconds: 1));
   });
+
+  for (final code in ['gone', 'open']) {
+    test('says the radio was lost when a write fails: $code', () async {
+      final link = await ble.open(device);
+      link.incoming.listen((_) {});
+      writeFailure = code;
+
+      await expectLater(
+        link.write(Uint8List.fromList([1])),
+        says('The radio was disconnected'),
+      );
+      await link.close();
+    });
+  }
 
   test('closes once', () async {
     final link = await ble.open(device);
