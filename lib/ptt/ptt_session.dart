@@ -9,10 +9,11 @@ import '../network/network_session.dart';
 import '../network/packet_transport.dart';
 import 'identity_file.dart';
 import 'identity_text.dart';
+import 'ptt_connection.dart';
 import 'ptt_identity.dart';
 import 'ptt_node.dart';
 
-enum PttState { disconnected, connecting, connected }
+enum PttState { disconnected, connecting, connected, disconnecting }
 
 /// Where the link stands: this side called and waits, or the peer called and
 /// waits for an answer, or both may talk.
@@ -26,8 +27,8 @@ const pttEnd = 2;
 const pttAccept = 3;
 const pttAsk = 4;
 
-/// Live half-duplex voice with one peer, through a Reticulum node on TCP. The
-/// microphone runs only between [startTalking] and [stopTalking]. No audio goes
+/// Live half-duplex voice with one peer, through a Reticulum node on TCP, or over
+/// a radio, which for now only finds and links peers. The microphone runs only between [startTalking] and [stopTalking]. No audio goes
 /// either way until the called side accepts the caller. Trusted destinations are
 /// accepted at once. So is a chosen peer, and choices made while connected last
 /// until the connection ends.
@@ -48,28 +49,23 @@ class PttSession extends ChangeNotifier {
   /// How long without audio ends a transmission whose end marker was lost.
   static const _silence = Duration(milliseconds: 500);
 
-  /// How long a caller waits for an answer, so that it cannot hold the link.
-  static const _answerTime = Duration(seconds: 30);
-  static const _ticksPerAsk = 8;
-
   /// A node does not replay old announces to newcomers, so a joining peer is
   /// answered, and not again for this long.
   static const _ticksPerAnswer = 40;
 
-  /// How often peers are told this one is there, and how long without hearing one,
-  /// a little over three of those, before it is taken to be gone.
-  static const _ticksPerHeartbeat = 120;
-  static const _ticksSilent = 400;
-
   final PttIdentity _identity;
   final IdentityFiles _identityFiles;
   final Uint8List Function(Uint8List identity) _messagingAddress;
-  final PttNode Function(Uint8List identity) _createNode;
+  final PttNode Function(Uint8List identity, int bitrate) _createNode;
   final Connect _connect;
   final VoiceAudio _audio;
   final VoiceCodec Function() _createCodec;
 
   PttState _state = PttState.disconnected;
+  // The connection in use, or last used.
+  PttConnection _via = PttConnection(open: () => throw StateError('Unused'));
+  // Completes once the last radio has been let go.
+  Future<void>? _released;
   String _message = '';
   String? _destination;
   String? _target;
@@ -122,9 +118,13 @@ class PttSession extends ChangeNotifier {
   /// Announced peers, in the order first heard.
   List<String> get peers => List.unmodifiable(_peers);
 
+  /// Whether a radio is in use, which carries no voice.
+  bool get overRadio => _state != PttState.disconnected && _via.radio;
+
   bool get talking => _capture != null;
   bool get receiving => _decoder != null;
 
+  /// Connects to a Reticulum node on TCP.
   Future<void> connect(String host, String port) async {
     if (_state != PttState.disconnected) return;
     final number = int.tryParse(port.trim());
@@ -133,10 +133,29 @@ class PttSession extends ChangeNotifier {
       _notify();
       return;
     }
+    await open(PttConnection(open: () => _connect(host.trim(), number)));
+  }
+
+  Future<void> open(PttConnection via) async {
+    if (_state != PttState.disconnected) return;
     final connection = ++_connection;
+    _via = via;
     _state = PttState.connecting;
     _message = 'Connecting';
     _notify();
+    final released = _released;
+    final done = Completer<void>();
+    // So that two radios are never open at once.
+    if (via.radio) _released = done.future;
+    try {
+      if (released != null) await released;
+      if (connection == _connection) await _start(via, connection);
+    } finally {
+      done.complete();
+    }
+  }
+
+  Future<void> _start(PttConnection via, int connection) async {
     final Uint8List identity;
     try {
       identity = await _identity.load();
@@ -148,9 +167,9 @@ class PttSession extends ChangeNotifier {
     }
     if (connection != _connection) return;
     try {
-      final node = _node = _createNode(identity);
+      final node = _node = _createNode(identity, via.bitrate);
       _destination = hexString(node.destination);
-      final transport = await _connect(host.trim(), number);
+      final transport = await via.open();
       if (connection != _connection) {
         await transport.close();
         return;
@@ -161,7 +180,7 @@ class PttSession extends ChangeNotifier {
           if (connection == _connection) _use((node) => node.input(packet));
         },
         onDone: () {
-          if (connection == _connection) _drop('The connection closed.');
+          if (connection == _connection) _drop(via.lostMessage);
         },
       );
       _state = PttState.connected;
@@ -169,9 +188,16 @@ class PttSession extends ChangeNotifier {
       _ticker = Timer.periodic(_tickInterval, (_) => _use(_tick));
       _use((node) => node.announce());
       _notify();
+    } on ConnectionException catch (error) {
+      if (connection == _connection) _drop('${error.message}.');
     } catch (_) {
       if (connection == _connection) _drop('Could not connect.');
     }
+  }
+
+  /// Announces again, for when the first one may have been lost.
+  void announce() {
+    if (_state == PttState.connected) _use((node) => node.announce());
   }
 
   /// The private identity as text. Anyone who has it can act as this device.
@@ -252,23 +278,33 @@ class PttSession extends ChangeNotifier {
     _notify();
   }
 
+  String get _linkedMessage => _via.radio
+      ? 'Linked. Talking is not available over radio yet.'
+      : 'Ready to talk';
+
+  static int _ticksIn(Duration duration) =>
+      duration.inMilliseconds ~/ _tickInterval.inMilliseconds;
+
   /// Starts talking terms with a caller that is allowed.
   void _open(PttNode node) {
     _stage = _Link.open;
-    _message = 'Ready to talk';
+    _message = _linkedMessage;
     node.send(Uint8List.fromList([pttAccept]));
   }
 
   void _tick(PttNode node) {
     node.tick();
     _ticks++;
-    if (_stage == _Link.waiting && _ticks % _ticksPerAsk == 0) {
+    final timing = _via.timing;
+    if (_stage == _Link.waiting && _ticks % _ticksIn(timing.askAgain) == 0) {
       node.send(Uint8List.fromList([pttAsk]));
     }
-    if (_ticks % _ticksPerHeartbeat == 0) _tellPeers(node, PttPresence.here);
+    if (_ticks % _ticksIn(timing.heartbeat) == 0) {
+      _tellPeers(node, PttPresence.here);
+    }
     final silent = [
       for (final peer in _peers)
-        if (_ticks - _heardAt[peer]! >= _ticksSilent) peer,
+        if (_ticks - _heardAt[peer]! >= _ticksIn(timing.silent)) peer,
     ];
     var changed = false;
     for (final peer in silent) {
@@ -393,7 +429,7 @@ class PttSession extends ChangeNotifier {
     }
     _stage = _Link.ringing;
     _message = 'Accept or decline the caller.';
-    _answerTimer = Timer(_answerTime, () {
+    _answerTimer = Timer(_via.timing.answer, () {
       if (caller == peer) _hangUp('Missed a caller.');
     });
   }
@@ -426,13 +462,14 @@ class PttSession extends ChangeNotifier {
         // Only the side that called can be let in this way.
         if (_stage != _Link.waiting) return false;
         _stage = _Link.open;
-        _message = 'Ready to talk';
+        _message = _linkedMessage;
         return true;
       case pttAsk:
         if (_stage == _Link.open) node.send(Uint8List.fromList([pttAccept]));
         return false;
       default:
-        return _stage == _Link.open && _received(data);
+        // A radio carries no voice, whatever the other side sends.
+        return _stage == _Link.open && !_via.radio && _received(data);
     }
   }
 
@@ -461,6 +498,11 @@ class PttSession extends ChangeNotifier {
   }
 
   Future<void> startTalking() async {
+    if (overRadio) {
+      _message = 'Talking is not available over radio yet.';
+      _notify();
+      return;
+    }
     if (!_canTalk) return;
     final talk = ++_talk;
     try {
@@ -566,7 +608,9 @@ class PttSession extends ChangeNotifier {
       unawaited(future.then<void>((_) {}, onError: (Object _) {}));
 
   void disconnect() {
-    if (_state == PttState.disconnected) return;
+    if (_state == PttState.disconnected || _state == PttState.disconnecting) {
+      return;
+    }
     stopTalking();
     // Before hanging up, which forgets who was on the link.
     _use((node) => _tellPeers(node, PttPresence.leaving));
@@ -574,9 +618,10 @@ class PttSession extends ChangeNotifier {
     _drop('Disconnected.');
   }
 
-  /// Releases the connection without sending anything more.
+  /// Releases the connection without sending anything more. A radio is still
+  /// sending what it was given, so it is waited for.
   void _drop(String message) {
-    _connection++;
+    final connection = ++_connection;
     _talk++;
     _ticker?.cancel();
     _ticker = null;
@@ -584,7 +629,11 @@ class PttSession extends ChangeNotifier {
     _stopPlayback();
     final transport = _transport;
     _transport = null;
-    if (transport != null) _ignoreErrors(transport.close());
+    final closing = transport?.close().then<void>(
+      (_) {},
+      onError: (Object _) {},
+    );
+    if (_via.radio && closing != null) _released = closing;
     _node?.close();
     _node = null;
     _answerTimer?.cancel();
@@ -599,8 +648,22 @@ class PttSession extends ChangeNotifier {
     _heardAt.clear();
     _lastLink = null;
     _ticks = 0;
-    _state = PttState.disconnected;
-    _message = message;
+    // A lost radio needs no waiting, and has said why.
+    if (_via.radio && closing != null && message == 'Disconnected.') {
+      _state = PttState.disconnecting;
+      _message = 'Disconnecting';
+      unawaited(
+        closing.then((_) {
+          if (connection != _connection) return;
+          _state = PttState.disconnected;
+          _message = message;
+          _notify();
+        }),
+      );
+    } else {
+      _state = PttState.disconnected;
+      _message = message;
+    }
     _notify();
   }
 

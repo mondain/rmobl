@@ -20,7 +20,8 @@ PttSession Function()? createPtt() {
     identity: _identity,
     identityFiles: const ChannelIdentityFiles(),
     messagingAddress: NativePttNode.messagingAddress,
-    createNode: (identity) => NativePttNode(identity),
+    createNode: (identity, bitrate) =>
+        NativePttNode(identity, bitrate: bitrate),
     connect: (host, port) => TcpTransport.connect(host, port, HdlcFraming()),
     audio: const ChannelVoiceAudio(),
     createCodec: OpusVoiceCodec.new,

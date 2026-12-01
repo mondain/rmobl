@@ -109,6 +109,9 @@ class FakeTransport implements PacketTransport {
   final sent = <Uint8List>[];
   bool closed = false;
 
+  /// While set, closing does not finish until it completes.
+  Completer<void>? holdClose;
+
   List<String> get sentText => [for (final p in sent) String.fromCharCodes(p)];
 
   @override
@@ -118,7 +121,10 @@ class FakeTransport implements PacketTransport {
   void send(Uint8List packet) => sent.add(packet);
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {
+    if (holdClose case final hold?) await hold.future;
+    closed = true;
+  }
 
   void deliver(Uint8List packet) => incoming.add(packet);
 }
@@ -234,6 +240,7 @@ class PttHarness {
   final identity = Uint8List.fromList(List.generate(64, (i) => i));
   late final store = MemorySecretStore()..saved = identity;
   Uint8List? usedIdentity;
+  int? usedBitrate;
   final transport = FakeTransport();
   final audio = StreamingAudio();
   String? address;
@@ -243,8 +250,9 @@ class PttHarness {
     identityFiles: files,
     // Stands for the hash: the first byte of the key, repeated.
     messagingAddress: (identity) => destinationOf(identity.first),
-    createNode: (identity) {
+    createNode: (identity, bitrate) {
       usedIdentity = identity;
+      usedBitrate = bitrate;
       return node;
     },
     connect: (host, port) async {
