@@ -247,6 +247,12 @@ class BleSerial(
         }
 
         fun close(result: MethodChannel.Result) {
+            if (opening != null) {
+                // Given up while connecting: the open fails, and nothing waits.
+                fail("open")
+                result.success(null)
+                return
+            }
             closing = result
             if (writes.isEmpty()) end()
         }

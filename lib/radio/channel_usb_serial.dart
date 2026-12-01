@@ -37,4 +37,8 @@ class ChannelUsbSerial implements SerialDevices {
     }
     return ChannelByteLink(_methods, _data);
   }
+
+  /// Opening a port does not wait for the device, so there is nothing to end.
+  @override
+  Future<void> cancel() async {}
 }

@@ -195,10 +195,11 @@ class _PttPanelState extends State<PttPanel> {
     unawaited(
       widget.session.open(
         radioConnection(
-          () => openChosen(devices, device),
+          (cancelled) => openChosen(devices, device, cancelled: cancelled),
           settings!,
           // A board on USB may restart when its port is opened.
           settle: bluetooth ? Duration.zero : const Duration(seconds: 2),
+          cancel: devices.cancel,
         ),
       ),
     );

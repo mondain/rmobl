@@ -132,6 +132,12 @@ void main() {
     });
   }
 
+  test('ends an open still under way by closing', () async {
+    await ble.cancel();
+
+    expect(calls.map((c) => c.method), ['close']);
+  });
+
   test('closes once', () async {
     final link = await ble.open(device);
     link.incoming.listen((_) {});

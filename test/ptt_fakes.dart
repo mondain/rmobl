@@ -332,6 +332,11 @@ class FakeSerialDevices implements SerialDevices {
   /// The radio most recently opened.
   late FakeRNode radio;
 
+  int cancels = 0;
+
+  /// While set, [open] waits for it; [cancel] fails it.
+  Completer<void>? holdOpen;
+
   @override
   Future<List<SerialDevice>> list() async {
     if (listFailure case final failure?) throw failure;
@@ -346,6 +351,14 @@ class FakeSerialDevices implements SerialDevices {
     }
     opened = device;
     opens++;
+    if (holdOpen case final hold?) await hold.future;
     return radio = FakeRNode();
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    holdOpen?.completeError(const ConnectionException('Could not open'));
+    holdOpen = null;
   }
 }

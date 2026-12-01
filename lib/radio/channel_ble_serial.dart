@@ -31,6 +31,10 @@ class ChannelBleSerial implements SerialDevices {
     return ChannelByteLink(_methods, _data);
   });
 
+  /// The platform fails an open that is closed before it has finished.
+  @override
+  Future<void> cancel() => _methods.invokeMethod<void>('close');
+
   static Future<T> _explained<T>(Future<T> Function() call) async {
     try {
       return await call();

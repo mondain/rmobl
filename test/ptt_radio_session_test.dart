@@ -7,9 +7,11 @@ import 'package:rmobl/ptt/ptt_connection.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
 import 'package:rmobl/ptt/radio_connection.dart';
+import 'package:rmobl/radio/byte_link.dart';
 import 'package:rmobl/radio/radio_settings.dart';
 import 'package:rmobl/radio/radio_voice.dart';
 import 'package:rmobl/radio/rnode_transport.dart';
+import 'package:rmobl/radio/serial_devices.dart';
 
 import 'ptt_fakes.dart';
 import 'radio/fake_rnode.dart';
@@ -266,7 +268,7 @@ void main() {
   ) async {
     final device = FakeRNode();
     final connection = radioConnection(
-      () async => device,
+      (_) async => device,
       settings,
       settle: Duration.zero,
     );
@@ -325,7 +327,7 @@ void main() {
     tester,
   ) async {
     final device = FakeRNode();
-    final connection = radioConnection(() async => device, settings);
+    final connection = radioConnection((_) async => device, settings);
     Object? failure;
     connection.open().then<void>((_) {}, onError: (Object e) => failure = e);
     await tester.pump(const Duration(milliseconds: 500));
@@ -343,6 +345,105 @@ void main() {
       isFalse,
     );
     expect(device.closed, isTrue);
+  });
+
+  group('giving up a connection', () {
+    test('ends an open under way, and the next one connects', () async {
+      final opening = Completer<ByteLink>();
+      var cancels = 0;
+      final first = session.open(
+        radioConnection(
+          (_) => opening.future,
+          settings,
+          settle: Duration.zero,
+          cancel: () async {
+            cancels++;
+            opening.completeError(const ConnectionException('Could not open'));
+          },
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      session.disconnect();
+      await first;
+      await session.open(
+        radioConnection(
+          (_) async => FakeRNode(),
+          settings,
+          settle: Duration.zero,
+        ),
+      );
+
+      expect(cancels, 1);
+      expect(session.state, PttState.connected);
+    });
+
+    test('opens nothing when given up while listing', () async {
+      final devices = SlowListDevices();
+      final connection = radioConnection(
+        (cancelled) => openChosen(devices, (
+          id: '1',
+          name: 'T-Echo',
+        ), cancelled: cancelled),
+        settings,
+        settle: Duration.zero,
+      );
+      Object? failure;
+      final opened = connection.open().then<void>(
+        (_) {},
+        onError: (Object e) => failure = e,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      connection.abandon!();
+      devices.listing.complete(devices.devices);
+      await opened;
+
+      expect(failure, isA<ConnectionException>());
+      expect(devices.opens, 0);
+    });
+
+    test('closes a link that arrives late, and sends nothing on it', () async {
+      final opening = Completer<ByteLink>();
+      final device = FakeRNode();
+      final connection = radioConnection(
+        (_) => opening.future,
+        settings,
+        settle: Duration.zero,
+        cancel: () async => throw StateError('nothing to cancel'),
+      );
+      Object? failure;
+      final opened = connection.open().then<void>(
+        (_) {},
+        onError: (Object e) => failure = e,
+      );
+
+      connection.abandon!();
+      opening.complete(device);
+      await opened;
+
+      expect(failure, isA<ConnectionException>());
+      expect(device.closed, isTrue);
+      expect(device.written, isEmpty);
+    });
+
+    testWidgets('leaves a link that is open to be turned off', (tester) async {
+      var cancels = 0;
+      final device = FakeRNode();
+      final connection = radioConnection(
+        (_) async => device,
+        settings,
+        cancel: () async => cancels++,
+      );
+      connection.open().then<void>((_) {}, onError: (Object _) {});
+      await tester.pump(const Duration(milliseconds: 500));
+
+      connection.abandon!();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(cancels, 0);
+      expect(device.closed, isTrue);
+    });
   });
 
   group('voice', () {
@@ -578,4 +679,12 @@ void main() {
       expect(harness.radioCodecs.single.closed, isTrue);
     });
   });
+}
+
+/// Devices whose list arrives only when the test says so.
+class SlowListDevices extends FakeSerialDevices {
+  final listing = Completer<List<SerialDevice>>();
+
+  @override
+  Future<List<SerialDevice>> list() => listing.future;
 }

@@ -497,6 +497,24 @@ void main() {
     await disconnect(tester);
   });
 
+  testWidgets('ends a Bluetooth connection still being made', (tester) async {
+    await open(tester);
+    await tap(tester, 'Bluetooth radio');
+    await tap(tester, 'RNode 0001');
+    await fill(tester);
+    bluetooth.holdOpen = Completer<void>();
+    await connect(tester);
+
+    await tap(tester, 'Disconnect from radio');
+
+    expect(bluetooth.cancels, 1);
+    expect(find.text('Connect to radio'), findsOneWidget);
+
+    await connect(tester);
+    expect(find.text(localHex), findsOneWidget);
+    await disconnect(tester);
+  });
+
   testWidgets('fits three choices on a narrow phone', (tester) async {
     await open(tester, size: const Size(360, 800));
 
