@@ -8,6 +8,9 @@ built but not yet tried on iOS.
 It is early software. Full-duplex calls are still simulated, and RMobl does
 not yet talk to Sideband or LXST.
 
+On Android it can also find and link another RMobl install
+[over an RNode radio](#over-an-rnode-radio), without voice so far.
+
 ## What works
 
 | Feature | Android | Web | iOS |
@@ -43,7 +46,9 @@ those from source.
 ## Push-to-talk
 
 Two phones running RMobl can talk, half-duplex. They need Android 7 or newer,
-or iOS 15 or newer.
+or iOS 15 or newer. They reach each other through a Reticulum node, as described
+here. Android can instead use [an RNode radio](#over-an-rnode-radio), which
+does not carry voice yet.
 
 ### Set up a node
 
@@ -115,6 +120,8 @@ app is removed from the others' lists, any link to it ends, and they show that
 it disconnected. One that goes silent, for example because it lost the network
 or the app was killed, is removed after about 100 seconds.
 A device that comes back is not called again by itself; choose it to call it.
+When you connect with a peer you chose still in the destination box, it is
+called as soon as it is heard.
 
 ### Limits
 
@@ -158,10 +165,13 @@ firmware 1.52 or newer. A board running
    - **USB radio:** attach it first.
    - **Bluetooth radio:** pair it first, in Android's Bluetooth settings.
      Reticulum-C boards advertise only once a PIN is set
-     (`set ble.pin 123456`, with your own six digits). Close other apps that use
-     the radio, such as Sideband: Android lets two apps share one Bluetooth link,
-     and RMobl cannot tell that another is driving the radio.
-2. Choose the device, and allow access when Android asks. **Refresh** looks
+     (`set ble.pin 123456`, with your own six digits), for example in the
+     [Reticulum-C setup page](https://mondain.github.io/reticulum-c/)'s console
+     over USB. Close other apps that use the radio, such as Sideband: Android
+     lets two apps share one Bluetooth link, and RMobl cannot tell that another
+     is driving the radio.
+2. Choose the device, and allow access when Android asks (for Bluetooth, the
+   nearby devices permission, on Android 12 or newer). **Refresh** looks
    again. Only paired devices whose name starts with "RNode" are listed for
    Bluetooth.
 3. Enter the frequency, bandwidth, spreading factor, coding rate and transmit
@@ -197,6 +207,12 @@ Air time is scarce, so radio timing is slower than with a server:
   minutes, until it disconnects and connects.
 - Both phones must hear each other directly. Reaching peers through a relay, or
   from a radio to a server, has not been tried.
+- **Disconnect** pressed while a Bluetooth connection is still being made may
+  not stop the attempt at once, so the next one can take up to 20 seconds
+  longer.
+- Not every failure is explained. Turning
+  Bluetooth off while connected, for example, only says that the radio was
+  disconnected.
 
 The Android app uses
 [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) for
