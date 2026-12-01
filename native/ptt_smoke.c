@@ -138,6 +138,70 @@ static void talk(int from, int to, const char *text) {
     CHECK(memcmp(ends[to].payload, text, strlen(text)) == 0);
 }
 
+/* Two instances with no relay, so that a test chooses what gets through. Each
+ * pass moves what one wants sent, if to is not NULL, and counts ended links. */
+static void pass(rmobl_ptt *from, rmobl_ptt *to, int *unlinked) {
+    uint8_t data[RMOBL_PACKET_CAPACITY];
+    size_t size;
+    int type;
+    while ((type = rmobl_ptt_next(from, data, sizeof(data), &size)) != RMOBL_PTT_NONE) {
+        if (type == RMOBL_PTT_SEND && to != NULL) {
+            (void)rmobl_ptt_input(to, data, size, UNIX_SECONDS, now);
+        } else if (type == RMOBL_PTT_UNLINKED) {
+            (*unlinked)++;
+        }
+    }
+}
+
+/* How long a half open link lasts, to the second, when the caller's request is
+ * lost (answering 0) or everything the answerer sends is (answering 1). */
+static unsigned gives_up_after(uint32_t bitrate, int answering) {
+    rmobl_ptt *caller = rmobl_ptt_create(NULL, bitrate);
+    rmobl_ptt *answerer = rmobl_ptt_create(NULL, bitrate);
+    uint8_t destination[RMOBL_DESTINATION_SIZE];
+    int caller_ended = 0, answerer_ended = 0;
+    unsigned seconds = 0;
+    CHECK(caller != NULL && answerer != NULL);
+    CHECK(rmobl_ptt_destination(answerer, destination) == 1);
+    CHECK(rmobl_ptt_announce(answerer, UNIX_SECONDS, now) == 1);
+    for (int i = 0; i < 100; ++i) {
+        now += 100;
+        CHECK(rmobl_ptt_tick(answerer, UNIX_SECONDS, now) == 1);
+        pass(answerer, caller, &answerer_ended);
+    }
+    pass(caller, NULL, &caller_ended);
+    CHECK(rmobl_ptt_call(caller, destination, UNIX_SECONDS, now) == 1);
+    pass(caller, answering ? answerer : NULL, &caller_ended);
+    pass(answerer, NULL, &answerer_ended);
+    while ((answering ? answerer_ended : caller_ended) == 0) {
+        CHECK(seconds < 120);
+        for (int i = 0; i < 10; ++i) {
+            now += 100;
+            CHECK(rmobl_ptt_tick(caller, UNIX_SECONDS, now) == 1);
+            CHECK(rmobl_ptt_tick(answerer, UNIX_SECONDS, now) == 1);
+            pass(caller, NULL, &caller_ended);
+            pass(answerer, NULL, &answerer_ended);
+        }
+        seconds++;
+    }
+    rmobl_ptt_free(caller);
+    rmobl_ptt_free(answerer);
+    return seconds;
+}
+
+/* At 1200 bit/s one 500 byte packet adds 3.3 s to the 12 s for a direct link. */
+static void link_timeouts(void) {
+    unsigned seconds = gives_up_after(1200, 0);
+    CHECK(seconds > 14 && seconds <= 17);
+    seconds = gives_up_after(1200, 1);
+    CHECK(seconds > 14 && seconds <= 17);
+    /* A fast interface keeps the timeouts it had. */
+    seconds = gives_up_after(0, 0);
+    CHECK(seconds > 11 && seconds <= 13);
+    seconds = gives_up_after(0, 1);
+    CHECK(seconds > 29 && seconds <= 31);
+}
+
 int main(void) {
     enum { ALICE, BOB, CAROL };
     uint8_t random_state = 7;
@@ -147,7 +211,7 @@ int main(void) {
     CHECK(relay != NULL);
     for (int i = 0; i < ENDS; ++i) {
         CHECK(rnc_node_add_interface(relay, (uint32_t)i + 1, 10000000) == RNC_OK);
-        ends[i].ptt = rmobl_ptt_create(NULL);
+        ends[i].ptt = rmobl_ptt_create(NULL, 0);
         CHECK(ends[i].ptt != NULL);
         CHECK(rmobl_ptt_destination(ends[i].ptt, ends[i].destination) == 1);
     }
@@ -169,10 +233,10 @@ int main(void) {
     uint8_t first[RMOBL_DESTINATION_SIZE], second[RMOBL_DESTINATION_SIZE];
     CHECK(rmobl_ptt_new_key(key) == 1 && rmobl_ptt_new_key(other_key) == 1);
     CHECK(memcmp(key, other_key, sizeof(key)) != 0);
-    rmobl_ptt *saved = rmobl_ptt_create(key);
+    rmobl_ptt *saved = rmobl_ptt_create(key, 0);
     CHECK(saved != NULL && rmobl_ptt_destination(saved, first) == 1);
     rmobl_ptt_free(saved);
-    saved = rmobl_ptt_create(key);
+    saved = rmobl_ptt_create(key, 0);
     CHECK(saved != NULL && rmobl_ptt_destination(saved, second) == 1);
     rmobl_ptt_free(saved);
     CHECK(memcmp(first, second, sizeof(first)) == 0);
@@ -258,5 +322,6 @@ int main(void) {
     }
     rnc_node_free(relay);
     rnc_identity_clear(&transport);
+    link_timeouts();
     return EXIT_SUCCESS;
 }

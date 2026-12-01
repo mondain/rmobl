@@ -4,11 +4,17 @@ import 'dart:typed_data';
 
 import 'package:rmobl/audio/voice_audio.dart';
 import 'package:rmobl/audio/voice_codec.dart';
+import 'package:rmobl/contacts/contact.dart';
+import 'package:rmobl/contacts/contacts_store.dart';
 import 'package:rmobl/ptt/identity_file.dart';
 import 'package:rmobl/network/packet_transport.dart';
 import 'package:rmobl/ptt/ptt_identity.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
+import 'package:rmobl/radio/byte_link.dart';
+import 'package:rmobl/radio/serial_devices.dart';
+
+import 'radio/fake_rnode.dart';
 
 const local = 0x11;
 const peer = 0x22;
@@ -109,6 +115,9 @@ class FakeTransport implements PacketTransport {
   final sent = <Uint8List>[];
   bool closed = false;
 
+  /// While set, closing does not finish until it completes.
+  Completer<void>? holdClose;
+
   List<String> get sentText => [for (final p in sent) String.fromCharCodes(p)];
 
   @override
@@ -118,7 +127,10 @@ class FakeTransport implements PacketTransport {
   void send(Uint8List packet) => sent.add(packet);
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {
+    if (holdClose case final hold?) await hold.future;
+    closed = true;
+  }
 
   void deliver(Uint8List packet) => incoming.add(packet);
 }
@@ -234,6 +246,7 @@ class PttHarness {
   final identity = Uint8List.fromList(List.generate(64, (i) => i));
   late final store = MemorySecretStore()..saved = identity;
   Uint8List? usedIdentity;
+  int? usedBitrate;
   final transport = FakeTransport();
   final audio = StreamingAudio();
   String? address;
@@ -243,8 +256,9 @@ class PttHarness {
     identityFiles: files,
     // Stands for the hash: the first byte of the key, repeated.
     messagingAddress: (identity) => destinationOf(identity.first),
-    createNode: (identity) {
+    createNode: (identity, bitrate) {
       usedIdentity = identity;
+      usedBitrate = bitrate;
       return node;
     },
     connect: (host, port) async {
@@ -254,4 +268,37 @@ class PttHarness {
     audio: audio,
     createCodec: FirstSampleCodec.new,
   );
+}
+
+class MemoryContactsStore implements ContactsStore {
+  List<Contact> contacts = [];
+
+  @override
+  Future<List<Contact>> read() async => List.of(contacts);
+
+  @override
+  Future<void> write(List<Contact> updated) async => contacts = updated;
+}
+
+class FakeSerialDevices implements SerialDevices {
+  List<SerialDevice> devices = [(id: 1, name: 'T-Echo'), (id: 2, name: 'XIAO')];
+  int opens = 0;
+  SerialDevice? opened;
+
+  /// The radio most recently opened.
+  late FakeRNode radio;
+
+  @override
+  Future<List<SerialDevice>> list() async => devices;
+
+  @override
+  Future<ByteLink> open(SerialDevice device) async {
+    // A device that has been replugged is only known by its new number.
+    if (!devices.contains(device)) {
+      throw const ConnectionException('The USB device is no longer attached');
+    }
+    opened = device;
+    opens++;
+    return radio = FakeRNode();
+  }
 }

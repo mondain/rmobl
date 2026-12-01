@@ -15,7 +15,8 @@ const _packetCapacity = 500;
 const _payloadCapacity = 400;
 
 typedef _Ptt = Pointer<Void>;
-typedef _CreateNative = _Ptt Function(Pointer<Uint8>);
+typedef _CreateNative = _Ptt Function(Pointer<Uint8>, Uint32);
+typedef _Create = _Ptt Function(Pointer<Uint8>, int);
 typedef _AddressNative = Int Function(Pointer<Uint8>, Pointer<Uint8>);
 typedef _Address = int Function(Pointer<Uint8>, Pointer<Uint8>);
 typedef _FreeNative = Void Function(_Ptt);
@@ -33,7 +34,7 @@ final class _PttLibrary {
             Int Function(Pointer<Uint8>),
             int Function(Pointer<Uint8>)
           >('rmobl_ptt_new_key'),
-      create = library.lookupFunction<_CreateNative, _CreateNative>(
+      create = library.lookupFunction<_CreateNative, _Create>(
         'rmobl_ptt_create',
       ),
       free = library.lookupFunction<_FreeNative, void Function(_Ptt)>(
@@ -76,7 +77,7 @@ final class _PttLibrary {
   );
 
   final int Function(Pointer<Uint8>) newKey;
-  final _CreateNative create;
+  final _Create create;
   final void Function(_Ptt) free;
   final NativeFinalizer finalizer;
   final int Function(_Ptt, Pointer<Uint8>) destination;
@@ -93,15 +94,17 @@ final class _PttLibrary {
 
 /// A [PttNode] in librmobl_reticulum.
 final class NativePttNode implements PttNode, Finalizable {
-  /// Uses the private [identity], as made by [newIdentity].
-  NativePttNode(Uint8List identity) : _library = _PttLibrary.instance {
+  /// Uses the private [identity], as made by [newIdentity]. [bitrate] is the
+  /// interface's in bits per second, or 0 for a fast network.
+  NativePttNode(Uint8List identity, {int bitrate = 0})
+    : _library = _PttLibrary.instance {
     if (identity.length != identitySize) {
       throw ArgumentError.value(identity.length, 'identity');
     }
     _handle = using((arena) {
       final key = arena<Uint8>(identitySize);
       key.asTypedList(identitySize).setAll(0, identity);
-      final handle = _library.create(key);
+      final handle = _library.create(key, bitrate);
       key.asTypedList(identitySize).fillRange(0, identitySize, 0);
       return handle;
     });

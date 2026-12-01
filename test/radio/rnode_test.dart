@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rmobl/radio/air.dart';
 import 'package:rmobl/radio/radio_settings.dart';
 import 'package:rmobl/radio/rnode.dart';
 
@@ -133,5 +134,72 @@ void main() {
       ).problem,
       contains('Frequency'),
     );
+  });
+
+  RadioSettings at(
+    int bandwidth,
+    int spreadingFactor, {
+    double? airtimeShort,
+    double? airtimeLong,
+  }) => RadioSettings(
+    frequency: 920000000,
+    bandwidth: bandwidth,
+    spreadingFactor: spreadingFactor,
+    codingRate: 5,
+    txPower: 2,
+    airtimeShort: airtimeShort,
+    airtimeLong: airtimeLong,
+  );
+
+  test('computes the on-air bitrate as Reticulum does', () {
+    expect(radioBitrate(at(500000, 8)), 12500);
+    expect(radioBitrate(at(125000, 7)), 5469);
+  });
+
+  test('sends airtime limits before the radio goes on', () async {
+    final device = FakeRNode();
+    await RNode.start(
+      device,
+      at(500000, 8, airtimeShort: 1.5, airtimeLong: 10),
+      settle: Duration.zero,
+      timeout: const Duration(milliseconds: 100),
+    );
+
+    final commands = [for (final f in device.written) f.command];
+    final sent = {for (final f in device.written) f.command: f.data};
+    expect(sent[0x0b], [0x00, 0x96]);
+    expect(sent[0x0c], [0x03, 0xe8]);
+    expect(commands.indexOf(0x0b), lessThan(commands.indexOf(0x06)));
+    expect(commands.indexOf(0x0c), lessThan(commands.indexOf(0x06)));
+  });
+
+  test('sends no airtime limit unless one is given', () async {
+    final device = FakeRNode();
+    await start(device);
+
+    expect(
+      device.written.any((f) => f.command == 0x0b || f.command == 0x0c),
+      isFalse,
+    );
+  });
+
+  test('rejects an airtime limit outside 0 to 100', () {
+    const problem = 'Airtime limits must be above 0 and at most 100 percent';
+    expect(at(500000, 8, airtimeShort: 0).problem, problem);
+    expect(at(500000, 8, airtimeLong: 101).problem, problem);
+    expect(at(500000, 8, airtimeShort: 0.01, airtimeLong: 100).problem, isNull);
+  });
+
+  test('reports each READY', () async {
+    final device = FakeRNode();
+    final radio = await start(device);
+    var ready = 0;
+    radio.ready.listen((_) => ready++);
+
+    device.reply(0x0f, [1]);
+    device.reply(0x0f, [1]);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(ready, 2);
   });
 }

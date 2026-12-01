@@ -1,6 +1,7 @@
 enum StorageEntry {
   contacts('contacts.json', 'rmobl.contacts.v1'),
-  theme('theme.txt', 'rmobl.theme.v1');
+  theme('theme.txt', 'rmobl.theme.v1'),
+  connection('connection.json', 'rmobl.connection.v1');
 
   const StorageEntry(this.fileName, this.browserKey);
 

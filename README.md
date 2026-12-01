@@ -16,7 +16,8 @@ not yet talk to Sideband or LXST.
 | Calls | Simulated | Simulated | Simulated |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
-| Announces through a USB radio | No | Chrome and Edge | No |
+| Push-to-talk connection over a USB RNode, without voice | Built, not yet tried | No | No |
+| Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No |
 | Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
 
 Push-to-talk has been tried by hand between Android and iOS devices through a
@@ -30,6 +31,7 @@ the device tests. Releases do not include Android or iOS packages, so build
 those from source.
 
 - [Push-to-talk](#push-to-talk)
+- [Over a USB RNode](#over-a-usb-rnode)
 - [Identity](#identity)
 - [Contacts and other features](#contacts-and-other-features)
 - [Web radio](#web-radio)
@@ -130,6 +132,58 @@ A device that comes back is not called again by itself; choose it to call it.
 - **RMobl only.** Audio is Opus at 16 kb/s in an encrypted Reticulum link,
   with RMobl's own signaling under the destination name `rmobl.ptt`. See the
   [Sideband interoperability notes](docs/sideband-interop.md).
+
+## Over a USB RNode
+
+On Android, push-to-talk can use an RNode LoRa radio on USB in place of a
+server. It finds and links peers only: **there is no voice over radio yet**.
+This has been tested in software, not yet on radio hardware.
+
+Each phone needs its own radio, in range of the other's. A stock RNode needs
+firmware 1.52 or newer. A board running
+[Reticulum-C](https://github.com/mondain/reticulum-c) must be set to
+`mode rnode`.
+
+1. Attach the radio, select **Push to talk**, then **USB radio**.
+2. Choose the device, and allow access when Android asks. **Refresh** looks
+   again.
+3. Enter the frequency, bandwidth, spreading factor, coding rate and transmit
+   power, the same on both radios. There are no defaults, so use only values you
+   are allowed to transmit with where you are. The airtime limits are optional,
+   and the app never raises a limit by itself.
+4. Select **Connect to radio**. Connecting transmits: it announces this device.
+5. Call and accept as with a server. Both show **Linked**.
+
+The settings are remembered and filled in next time, but nothing connects by
+itself.
+
+Air time is scarce, so radio timing is slower than with a server:
+
+| | Server | Radio |
+| --- | --- | --- |
+| "Still here" message to each listed peer | 30 s | 5 min |
+| A silent peer is removed after | about 100 s | 16 min |
+| A caller waits for an answer | 30 s | 90 s |
+
+- A lost announce can leave two devices unaware of each other. **Announce
+  again** sends another.
+- Reticulum-C's `rnode` mode allows transmission for 1% of each hour unless a
+  limit is given, and applies only the smaller of the two limits, over an hour.
+  A packet over the limit is held for up to a minute, then dropped without the
+  app knowing. At spreading factor 8 and 500 kHz, 1% covers "still here"
+  messages to about 17 peers; slow settings cover very few, and the app warns
+  below 5 kbit/s.
+- Disconnecting waits up to 10 seconds for the radio to send, then turns it
+  off, so the other side may not hear that you left.
+- A lost packet is not recovered by anything new: a call may need choosing the
+  peer again, and if a hang-up is lost the other side can ignore calls for some
+  minutes, until it disconnects and connects.
+- Both phones must hear each other directly. Reaching peers through a relay, or
+  from a radio to a server, has not been tried.
+
+The Android app uses
+[usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) for
+the USB serial chips, which Gradle fetches from JitPack.
 
 ## Identity
 

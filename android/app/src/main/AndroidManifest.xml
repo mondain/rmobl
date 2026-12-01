@@ -4,6 +4,8 @@
     <!-- Asked for at runtime when the user first records. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <!-- For an RNode radio on USB. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <application
         android:label="RMobl"
         android:name="${applicationName}"
