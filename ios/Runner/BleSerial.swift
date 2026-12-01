@@ -48,6 +48,9 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
     var receive: CBCharacteristic?
     var notify: CBCharacteristic?
     var probing = false
+    /// Set once the connection has been asked for.
+    var connecting = false
+    var cancelWait: DispatchWorkItem?
     var ready = false
     var writes: [Write] = []
     var sending = false
@@ -244,8 +247,38 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
       let timeout = DispatchWorkItem { [weak self] in self?.fail(current, "unreachable") }
       current.connectTimeout = timeout
       DispatchQueue.main.asyncAfter(deadline: .now() + openSeconds, execute: timeout)
-      manager.connect(peripheral, options: nil)
+      connect(current)
     }
+  }
+
+  /// Asks for the connection. A cancel still being reported for this peripheral
+  /// is waited for first, because its report would otherwise be taken for this
+  /// connection's, which would fail at once.
+  private func connect(_ current: Link) {
+    guard link === current, !current.connecting else { return }
+    let id = current.peripheral.identifier
+    if cancelled.contains(id) {
+      let fallback = DispatchWorkItem { [weak self] in
+        self?.cancelled.remove(id)
+        self?.connect(current)
+      }
+      current.cancelWait = fallback
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: fallback)
+      return
+    }
+    current.connecting = true
+    central?.connect(current.peripheral, options: nil)
+  }
+
+  /// A cancel was reported: if a connection was waiting for it, it goes ahead.
+  private func cancelReported(_ peripheral: CBPeripheral) -> Bool {
+    guard cancelled.remove(peripheral.identifier) != nil else { return false }
+    if let current = link, current.peripheral === peripheral {
+      current.cancelWait?.cancel()
+      current.cancelWait = nil
+      connect(current)
+    }
+    return true
   }
 
   private func code(for error: Error?, otherwise: String) -> String {
@@ -351,7 +384,8 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
     if let notify = current.notify, current.peripheral.state == .connected {
       current.peripheral.setNotifyValue(false, for: notify)
     }
-    if current.peripheral.state == .connected || current.peripheral.state == .disconnecting {
+    current.cancelWait?.cancel()
+    if current.peripheral.state != .disconnected {
       cancelled.insert(current.peripheral.identifier)
     }
     central?.cancelPeripheralConnection(current.peripheral)
@@ -406,13 +440,16 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
   }
 
   func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-    guard let current = link, current.peripheral === peripheral else { return }
+    guard let current = link, current.peripheral === peripheral, current.connecting else {
+      return
+    }
     peripheral.discoverServices([uartService])
   }
 
   func centralManager(
     _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?
   ) {
+    if cancelReported(peripheral) { return }
     guard let current = link, current.peripheral === peripheral else { return }
     fail(current, code(for: error, otherwise: "unreachable"))
   }
@@ -420,7 +457,7 @@ final class BleSerial: NSObject, FlutterStreamHandler, CBCentralManagerDelegate,
   func centralManager(
     _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
   ) {
-    if cancelled.remove(peripheral.identifier) != nil { return }
+    if cancelReported(peripheral) { return }
     guard let current = link, current.peripheral === peripheral else { return }
     fail(current, code(for: error, otherwise: "unreachable"))
   }
