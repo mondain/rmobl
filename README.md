@@ -9,8 +9,8 @@ It is early software. Full-duplex calls are still simulated, and RMobl does
 not yet talk to Sideband or LXST.
 
 On Android it can also talk to another RMobl install
-[over an RNode radio](#over-an-rnode-radio). Voice over radio is new and has not
-been heard on the air yet.
+[over an RNode radio](#over-an-rnode-radio). Voice over radio is new and has had
+one short indoor test.
 
 ## What works
 
@@ -146,8 +146,15 @@ called as soon as it is heard.
 
 On Android, push-to-talk can use an RNode LoRa radio, on USB or Bluetooth LE,
 in place of a server. It finds and links peers, and carries voice where the
-radio settings allow. **Voice over radio has been tested in software only**:
-no one has listened to it between two radios yet.
+radio settings allow.
+
+**Voice over radio has had one short indoor test**, by ear, with the phones,
+radios and settings of the Bluetooth test below, which used Codec2 3200. Short
+counts were understood in both directions. Presses from the Pixel of up to about
+27 seconds, with a 50% airtime limit entered, sounded fine, with a delay that was
+not troublesome. One early press from the moto may have lost its first two words;
+later presses did not. The delay was not measured. Long presses from the moto,
+Opus, other settings, range and a busy channel have not been tried.
 
 **Bluetooth** has had one short test: a Pixel 10 Pro XL with a LilyGo T-Echo and
 a moto g power (2026) with a XIAO nRF52840 Wio-SX1262, both boards in
