@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../network/packet_transport.dart';
 import 'byte_link.dart';
 import 'kiss.dart';
 import 'radio_settings.dart';
@@ -32,9 +33,10 @@ const _detectReply = 0x46;
 /// The largest Reticulum packet.
 const _maxPacket = 500;
 
-class RNodeException implements Exception {
+class RNodeException implements ConnectionException {
   const RNodeException(this.message);
 
+  @override
   final String message;
 
   @override

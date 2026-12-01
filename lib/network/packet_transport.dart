@@ -1,5 +1,15 @@
 import 'dart:typed_data';
 
+/// Why a connection could not be opened, in words for the user.
+class ConnectionException implements Exception {
+  const ConnectionException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// A connection that carries whole Reticulum packets.
 abstract interface class PacketTransport {
   /// Received packets. The stream ends when the connection does.
