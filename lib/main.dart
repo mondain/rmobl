@@ -401,6 +401,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
           const SizedBox(height: 12),
           Text('Reticulum-C: ${describe(native.reticulum)}'),
           Text('libopus: ${describe(native.opus)}'),
+          if (native.codec2 case final codec2?)
+            Text('Codec2: ${describe(codec2)}'),
         ],
       ],
     );

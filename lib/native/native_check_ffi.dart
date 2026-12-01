@@ -1,13 +1,20 @@
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'codec2.dart';
 import 'native_status.dart';
 import 'opus.dart';
 import 'native_library.dart';
 
 Future<NativeStatus?> check() async {
   if (!hasNativeLibraries) return null;
-  return (reticulum: _passes(_checkReticulum), opus: _passes(_checkOpus));
+  return (
+    reticulum: _passes(_checkReticulum),
+    opus: _passes(_checkOpus),
+    // Not built for iOS.
+    codec2: Platform.isAndroid ? _passes(_checkCodec2) : null,
+  );
 }
 
 bool _passes(bool Function() selfCheck) {
@@ -41,5 +48,19 @@ bool _checkOpus() {
   } finally {
     encoder?.close();
     decoder?.close();
+  }
+}
+
+/// Encodes one frame of silence and decodes it again.
+bool _checkCodec2() {
+  Codec2? codec;
+  try {
+    codec = Codec2(3200);
+    final coded = codec.encode(Int16List(codec.samples));
+    return codec.decode(coded).length == codec.samples;
+  } on StateError {
+    return false;
+  } finally {
+    codec?.close();
   }
 }

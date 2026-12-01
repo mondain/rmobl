@@ -14,7 +14,7 @@ const _maxDecodeSamples = 1920;
 const _packetCapacity = 256;
 
 /// Values mirror rmobl_opus_profile.
-enum OpusProfile { wideband, narrowband }
+enum OpusProfile { wideband, narrowband, radio8k, radio6k }
 
 class OpusException implements Exception {
   const OpusException(this.message);
