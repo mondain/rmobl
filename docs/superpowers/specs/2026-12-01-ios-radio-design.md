@@ -20,7 +20,8 @@ Opus does not fit. The user will not tag a release until it does.
 - **Bluetooth radio** in **Push to talk** on iOS, with announce, peers, call,
   accept or decline, noticing a peer leave, and **Hold to talk**.
 - The same voice modes as Android, Codec2 included, chosen the same way.
-- Android, the server connection and the web app behave as before.
+- Android, the server connection and the web app behave as before, except that
+  **Disconnect** also ends a Bluetooth connection still being made (7.1).
 
 Done means a bench test between an iPhone with one radio and an Android phone
 with another, at SF8 and 500 kHz: each step in the first goal, speech understood
@@ -34,6 +35,8 @@ Reticulum, Opus and Codec2 libraries working.
   source for now. Codec2's LGPL terms must be settled before then.
 - Background operation: the app still disconnects when hidden.
 - Testing Opus over the air, range, or radios paired to several phones.
+- ESP32 boards (Heltec and the like). As in the connections design, the T-Echo
+  and XIAO are the boards that must pass; ESP32 stays untried.
 - Changes to the radio protocol, voice format or mode choice.
 - Firmware changes. If one is needed, it is raised with the user first.
 
@@ -54,7 +57,9 @@ Reticulum, Opus and Codec2 libraries working.
 - iOS gives apps no list of paired devices and no Bluetooth address, only an
   identifier of its own for each peripheral.
 - Both Reticulum-C firmware builds advertise the Nordic UART service and require
-  authenticated pairing with the operator's six digit PIN.
+  authenticated pairing with the operator's six digit PIN. The nRF52 build
+  guards both notifications and writes. The ESP32 build guards only writes, and
+  asks for pairing as soon as the phone connects.
 - The simulator has no Bluetooth.
 
 ## 6. Approaches
@@ -86,15 +91,24 @@ asks for permission; `NSBluetoothAlwaysUsageDescription` says why.
   returns what it found plus peripherals the iPhone already holds connected with
   that service, whose names start with `RNode`, sorted by name. The identifier
   is the peripheral's UUID.
-- **open** connects, finds the two characteristics and subscribes. Subscribing
-  makes iOS ask for the PIN the first time. The limit is 60 s, to allow typing
-  it (author's call; Android keeps 20 s).
+- **open** connects, finds the two characteristics, subscribes, and then writes
+  one KISS frame delimiter, which the radio ignores. It succeeds only once that
+  write does, so the link is paired on either firmware (author's call). iOS asks
+  for the PIN the first time. The limit is 60 s, to allow typing it (author's
+  call; Android keeps 20 s).
 - **write** sends with response, one at a time, in pieces no larger than the
   negotiated MTU less three, with a 5 s limit each.
 - **close** waits for queued writes. Called while a connection is still being
-  made, it ends that attempt at once and fails it (author's call).
+  made, it ends that attempt at once and fails it.
 - A lost link, Bluetooth switched off, or permission withdrawn ends the data
   stream.
+
+**Disconnect while connecting** (author's call). Today nothing tells the
+platform: `close` is only called once `open` has returned, and giving up only
+sets a flag. The shared code changes so that giving up during the scan or the
+connection calls `close` at once. Android needs a fix with it, because its
+`close` during an `open` never answers that `open`, which would block later
+connects. This also ends Android's up to 20 s wait.
 
 **Connect to radio** lists again before opening, as now, so it can take up to
 3 s longer than on Android (author's call).
@@ -145,12 +159,15 @@ tried"; that is corrected in the same change.
 ### 7.6 Order of work
 
 1. Codec2 in the iOS build, with the self-check.
-2. The Swift Bluetooth channel, iOS messages and the connection choice.
-3. Build on the Mac, then the bench test, then the documents.
+2. Ending a connection attempt, in the shared code and on Android.
+3. The Swift Bluetooth channel, iOS messages and the connection choice.
+4. Build on the Mac, then the bench test, then the documents.
 
 ### 7.7 Testing
 
-- Dart unit and widget tests for the platform messages and the choices offered.
+- Dart unit and widget tests for the platform messages, the choices offered, and
+  giving up during a connection.
+- **Disconnect** while connecting is tried on the Android phone too.
 - CI on Linux cannot build iOS. The Swift code and the iOS native build are
   verified on the Mac, and nothing is called done on iOS before that.
 - Bench as in section 2, plus: wrong PIN, **Disconnect** while connecting, radio
