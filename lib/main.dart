@@ -10,11 +10,13 @@ import 'contacts/contacts_store.dart';
 import 'device/device_tests.dart';
 import 'native/native_check.dart';
 import 'native_licenses.dart';
+import 'ptt/connection_settings.dart';
 import 'ptt/ptt_panel.dart';
 import 'ptt/ptt_platform.dart';
 import 'ptt/ptt_session.dart';
 import 'radio/radio_platform.dart';
 import 'radio/radio_screen.dart';
+import 'radio/serial_devices.dart';
 import 'storage/app_storage.dart';
 import 'storage/file_app_storage.dart'
     if (dart.library.js_interop) 'storage/web_app_storage.dart';
@@ -32,9 +34,12 @@ class RmoblApp extends StatefulWidget {
     this.nativeCheck = checkNativeLibraries,
     this.radio,
     this.createPtt,
+    this.serialDevices,
     super.key,
   });
 
+  /// USB radios, where the platform can reach them.
+  final SerialDevices? serialDevices;
   final ContactsStore? contactsStore;
   final AppStorage? storage;
   final Future<NativeStatus?> Function() nativeCheck;
@@ -105,6 +110,8 @@ class _RmoblAppState extends State<RmoblApp> {
         nativeCheck: widget.nativeCheck,
         radio: widget.radio,
         createPtt: widget.createPtt,
+        connectionStore: ConnectionStore(_storage),
+        serialDevices: widget.serialDevices,
       ),
     );
   }
@@ -117,11 +124,15 @@ class VoiceScreen extends StatefulWidget {
     required this.appearanceEnabled,
     required this.onAppearanceSelected,
     required this.nativeCheck,
+    required this.connectionStore,
     this.radio,
     this.createPtt,
+    this.serialDevices,
     super.key,
   });
 
+  final ConnectionStore connectionStore;
+  final SerialDevices? serialDevices;
   final ContactsStore contactsStore;
   final ThemeMode themeMode;
   final bool appearanceEnabled;
@@ -442,6 +453,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final canTalk = ptt == null
         ? _session.hasDestination
         : ptt.linkedPeer == _destination.text.trim().toLowerCase() &&
+              !ptt.overRadio &&
               !ptt.receiving;
 
     return Scaffold(
@@ -531,6 +543,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   if (ptt != null) ...[
                     PttPanel(
                       session: ptt,
+                      store: widget.connectionStore,
+                      serial: widget.serialDevices,
                       names: _names,
                       onAlwaysAccept: (caller) =>
                           unawaited(_alwaysAccept(caller)),

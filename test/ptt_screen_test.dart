@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rmobl/contacts/contact.dart';
-import 'package:rmobl/contacts/contacts_store.dart';
 import 'package:rmobl/main.dart';
 import 'package:rmobl/ptt/identity_text.dart';
 
@@ -533,14 +532,4 @@ void main() {
 
     expect(harness.transport.closed, isTrue);
   });
-}
-
-class MemoryContactsStore implements ContactsStore {
-  List<Contact> contacts = [];
-
-  @override
-  Future<List<Contact>> read() async => List.of(contacts);
-
-  @override
-  Future<void> write(List<Contact> updated) async => contacts = updated;
 }

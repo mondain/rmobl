@@ -1,0 +1,256 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rmobl/main.dart';
+import 'package:rmobl/storage/app_storage.dart';
+
+import 'ptt_fakes.dart';
+
+const warning =
+    "At these settings, presence messages may use up the radio's airtime limit.";
+const noVoice = 'Talking is not available over radio yet.';
+
+void main() {
+  late PttHarness harness;
+  late FakeSerialDevices serial;
+  late Map<StorageEntry, String> saved;
+
+  setUp(() => saved = {});
+
+  Future<void> open(WidgetTester tester, {bool withSerial = true}) async {
+    harness = PttHarness();
+    serial = FakeSerialDevices();
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final storage = AppStorage(
+      read: (entry) async => saved[entry],
+      write: (entry, contents) async => saved[entry] = contents,
+    );
+    // A new key each time, so that an app opened again starts afresh.
+    await tester.pumpWidget(
+      RmoblApp(
+        key: UniqueKey(),
+        createPtt: () => harness.session,
+        contactsStore: MemoryContactsStore(),
+        storage: storage,
+        serialDevices: withSerial ? serial : null,
+      ),
+    );
+    await tester.tap(find.text('Push to talk'));
+    await tester.pumpAndSettle();
+  }
+
+  Finder field(String label) => find.widgetWithText(TextFormField, label);
+
+  String textOf(WidgetTester tester, String label) =>
+      tester.widget<TextFormField>(field(label)).controller!.text;
+
+  Future<void> tap(WidgetTester tester, String text) async {
+    await tester.tap(find.text(text));
+    await tester.pump();
+  }
+
+  Future<void> fill(
+    WidgetTester tester, {
+    String frequency = '920',
+    String bandwidth = '500',
+    String spreadingFactor = '8',
+  }) async {
+    await tester.enterText(field('Frequency (MHz)'), frequency);
+    await tester.enterText(field('Bandwidth (kHz)'), bandwidth);
+    await tester.enterText(field('Spreading factor'), spreadingFactor);
+    await tester.enterText(field('Coding rate (4/x)'), '5');
+    await tester.enterText(field('TX power (dBm)'), '2');
+    await tester.pump();
+  }
+
+  /// Chooses the USB radio and its first device, and fills in the settings.
+  Future<void> prepare(WidgetTester tester) async {
+    await tap(tester, 'USB radio');
+    await tap(tester, 'T-Echo');
+    await fill(tester);
+  }
+
+  Future<void> connect(WidgetTester tester) async {
+    await tap(tester, 'Connect to radio');
+    await tester.pump(const Duration(seconds: 3));
+  }
+
+  Future<void> disconnect(WidgetTester tester) async {
+    await tap(tester, 'Disconnect from radio');
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pump();
+  }
+
+  /// The data frames written to the radio, as text.
+  List<String> transmitted() => [
+    for (final frame in serial.radio.written)
+      if (frame.command == 0x00) String.fromCharCodes(frame.data),
+  ];
+
+  testWidgets('offers a USB radio only where serial devices exist', (
+    tester,
+  ) async {
+    await open(tester, withSerial: false);
+    expect(find.text('USB radio'), findsNothing);
+    expect(find.text('Connect to server'), findsOneWidget);
+
+    await open(tester);
+    expect(find.text('USB radio'), findsOneWidget);
+    expect(find.text('Server'), findsOneWidget);
+  });
+
+  testWidgets('connects to the chosen device with the entered settings', (
+    tester,
+  ) async {
+    await open(tester);
+    await prepare(tester);
+    await connect(tester);
+
+    final sent = {for (final f in serial.radio.written) f.command: f.data};
+    expect(sent[0x01], [0x36, 0xd6, 0x16, 0x00]);
+    expect(sent[0x02], [0x00, 0x07, 0xa1, 0x20]);
+    expect(sent[0x03], [2]);
+    expect(sent[0x04], [8]);
+    expect(sent[0x05], [5]);
+    expect(harness.usedBitrate, 12500);
+    expect(find.text(localHex), findsOneWidget);
+    expect(find.text(noVoice), findsOneWidget);
+    await disconnect(tester);
+    expect(find.text('Connect to radio'), findsOneWidget);
+    expect(serial.radio.closed, isTrue);
+  });
+
+  testWidgets('does not open anything with a blank field', (tester) async {
+    await open(tester);
+    await prepare(tester);
+    await tester.enterText(field('TX power (dBm)'), '');
+    await tap(tester, 'Connect to radio');
+
+    expect(find.text('Required'), findsOneWidget);
+    expect(serial.opens, 0);
+  });
+
+  testWidgets('does not accept 920,5 as a frequency', (tester) async {
+    await open(tester);
+    await prepare(tester);
+    await tester.enterText(field('Frequency (MHz)'), '920,5');
+    await tap(tester, 'Connect to radio');
+
+    expect(find.text('Enter a number'), findsOneWidget);
+    expect(serial.opens, 0);
+  });
+
+  testWidgets("shows the radio's own objection", (tester) async {
+    await open(tester);
+    await prepare(tester);
+    await tester.enterText(field('Spreading factor'), '13');
+    await tap(tester, 'Connect to radio');
+
+    expect(find.text('Spreading factor must be 5 to 12'), findsOneWidget);
+    expect(serial.opens, 0);
+  });
+
+  testWidgets('warns about slow settings', (tester) async {
+    await open(tester);
+    await tap(tester, 'USB radio');
+    await fill(tester);
+    expect(find.text(warning), findsNothing);
+
+    await fill(tester, bandwidth: '125', spreadingFactor: '10');
+
+    expect(find.text(warning), findsOneWidget);
+  });
+
+  testWidgets('asks for a device before connecting', (tester) async {
+    await open(tester);
+    await tap(tester, 'USB radio');
+    await fill(tester);
+    await tap(tester, 'Connect to radio');
+
+    expect(find.text('Choose a USB device.'), findsOneWidget);
+    expect(serial.opens, 0);
+  });
+
+  testWidgets('says when there is no device, and looks again', (tester) async {
+    await open(tester);
+    serial.devices = [];
+    await tap(tester, 'USB radio');
+    await tap(tester, 'Refresh');
+    expect(find.text('No USB device found.'), findsOneWidget);
+
+    serial.devices = [(id: 3, name: 'Heltec')];
+    await tap(tester, 'Refresh');
+
+    expect(find.text('Heltec'), findsOneWidget);
+  });
+
+  testWidgets('disables talk over radio', (tester) async {
+    await open(tester);
+    await prepare(tester);
+    await connect(tester);
+    serial.radio.reply(0x00, announceFrom(peer));
+    await tester.pump();
+    await tap(tester, peerHex);
+    serial.radio.reply(0x00, linked(peer));
+    serial.radio.reply(0x00, payload([3]));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.text('Linked. Talking is not available over radio yet.'),
+      findsOneWidget,
+    );
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Hold to talk')),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    expect(harness.audio.captures, 0);
+    await disconnect(tester);
+  });
+
+  testWidgets('announces again only when pressed', (tester) async {
+    await open(tester);
+    expect(find.text('Announce again'), findsNothing);
+    await prepare(tester);
+    await connect(tester);
+    expect(transmitted(), ['announce']);
+
+    await tester.pump(const Duration(minutes: 1));
+    expect(transmitted(), ['announce']);
+    await tap(tester, 'Announce again');
+    await tester.pump();
+
+    expect(transmitted(), ['announce', 'announce']);
+    await disconnect(tester);
+  });
+
+  testWidgets('remembers the last connection without connecting', (
+    tester,
+  ) async {
+    await open(tester);
+    await prepare(tester);
+    await connect(tester);
+    await disconnect(tester);
+
+    await open(tester);
+
+    expect(textOf(tester, 'Frequency (MHz)'), '920');
+    expect(textOf(tester, 'TX power (dBm)'), '2');
+    expect(serial.opens, 0);
+    // The device is chosen again, so connecting needs one press.
+    await connect(tester);
+    expect(serial.opens, 1);
+    await disconnect(tester);
+  });
+
+  testWidgets('starts empty when the saved file is damaged', (tester) async {
+    saved[StorageEntry.connection] = '{"kind":3';
+    await open(tester);
+    await tap(tester, 'USB radio');
+
+    expect(textOf(tester, 'Frequency (MHz)'), '');
+    expect(textOf(tester, 'TX power (dBm)'), '');
+  });
+}

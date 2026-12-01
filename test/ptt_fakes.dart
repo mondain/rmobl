@@ -4,11 +4,17 @@ import 'dart:typed_data';
 
 import 'package:rmobl/audio/voice_audio.dart';
 import 'package:rmobl/audio/voice_codec.dart';
+import 'package:rmobl/contacts/contact.dart';
+import 'package:rmobl/contacts/contacts_store.dart';
 import 'package:rmobl/ptt/identity_file.dart';
 import 'package:rmobl/network/packet_transport.dart';
 import 'package:rmobl/ptt/ptt_identity.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
+import 'package:rmobl/radio/byte_link.dart';
+import 'package:rmobl/radio/serial_devices.dart';
+
+import 'radio/fake_rnode.dart';
 
 const local = 0x11;
 const peer = 0x22;
@@ -262,4 +268,31 @@ class PttHarness {
     audio: audio,
     createCodec: FirstSampleCodec.new,
   );
+}
+
+class MemoryContactsStore implements ContactsStore {
+  List<Contact> contacts = [];
+
+  @override
+  Future<List<Contact>> read() async => List.of(contacts);
+
+  @override
+  Future<void> write(List<Contact> updated) async => contacts = updated;
+}
+
+class FakeSerialDevices implements SerialDevices {
+  List<SerialDevice> devices = [(id: 1, name: 'T-Echo'), (id: 2, name: 'XIAO')];
+  int opens = 0;
+
+  /// The radio most recently opened.
+  late FakeRNode radio;
+
+  @override
+  Future<List<SerialDevice>> list() async => devices;
+
+  @override
+  Future<ByteLink> open(SerialDevice device) async {
+    opens++;
+    return radio = FakeRNode();
+  }
 }
