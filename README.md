@@ -20,9 +20,9 @@ one short indoor test.
 | Calls | Simulated | Simulated | Simulated |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
-| Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | No |
+| Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly |
 | Push-to-talk connection over a USB RNode | Built, not yet tried | No | No |
-| Voice over an RNode | Built, not yet tried | No | No |
+| Voice over an RNode | Tried briefly | No | Tried briefly |
 | Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No |
 | Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
 
@@ -145,7 +145,7 @@ called as soon as it is heard.
 ## Over an RNode radio
 
 On Android, push-to-talk can use an RNode LoRa radio, on USB or Bluetooth LE,
-in place of a server. It finds and links peers, and carries voice where the
+in place of a server. On iOS it can use one over Bluetooth LE only. It finds and links peers, and carries voice where the
 radio settings allow.
 
 **Voice over radio has had one short indoor test**, by ear, with the phones,
@@ -156,7 +156,13 @@ not troublesome. One early press from the moto may have lost its first two words
 later presses did not. The delay was not measured. Long presses from the moto,
 Opus, other settings, range and a busy channel have not been tried.
 
-**Bluetooth** has had one short test: a Pixel 10 Pro XL with a LilyGo T-Echo and
+**iOS** has had one short bench test, an iPhone with a Bluetooth RNode against an
+Android phone with another: the PIN was accepted, the phones linked, and speech
+was heard in both directions. Not tried on iOS: a wrong PIN, **Disconnect** while
+connecting or at the PIN prompt, a radio switched off while connected, reconnecting
+without a PIN prompt, range, and Opus.
+
+**Bluetooth on Android** has had one short test: a Pixel 10 Pro XL with a LilyGo T-Echo and
 a moto g power (2026) with a XIAO nRF52840 Wio-SX1262, both boards in
 Reticulum-C's `rnode` mode, at 915 MHz, 500 kHz, spreading factor 8, coding rate
 4/5 and 1 dBm. The phones listed and linked each other, each noticed the other
@@ -173,17 +179,21 @@ firmware 1.52 or newer. A board running
 
 1. Select **Push to talk**, then how the radio is reached:
    - **USB radio:** attach it first.
-   - **Bluetooth radio:** pair it first, in Android's Bluetooth settings.
+   - **Bluetooth radio:** on Android, pair it first, in Android's Bluetooth
+     settings. On iOS, nothing is paired first: iOS asks for the PIN when
+     RMobl connects the first time, and asks for Bluetooth permission only once
+     you choose this.
      Reticulum-C boards advertise only once a PIN is set
      (`set ble.pin 123456`, with your own six digits), for example in the
      [Reticulum-C setup page](https://mondain.github.io/reticulum-c/)'s console
      over USB. Close other apps that use the radio, such as Sideband: Android
      lets two apps share one Bluetooth link, and RMobl cannot tell that another
      is driving the radio.
-2. Choose the device, and allow access when Android asks (for Bluetooth, the
+2. Choose the device, and allow access when Android or iOS asks (for Bluetooth, the
    nearby devices permission, on Android 12 or newer). **Refresh** looks
-   again. Only paired devices whose name starts with "RNode" are listed for
-   Bluetooth.
+   again. On Android only paired devices whose name starts with "RNode" are
+   listed for Bluetooth; on iOS, RNodes found by a three second scan are, so a
+   radio switched on later needs **Refresh**.
 3. Enter the frequency, bandwidth, spreading factor, coding rate and transmit
    power, the same on both radios. There are no defaults, so use only values you
    are allowed to transmit with where you are. The airtime limits are optional,
@@ -422,8 +432,9 @@ The Xcode project signs with the development team `HQRAH8M36X`. Change
 `DEVELOPMENT_TEAM` in Xcode (Runner > Signing & Capabilities) to use your own.
 With a free personal team the app expires after seven days.
 
-The iOS code for audio and the saved identity is in
-`ios/Runner/VoiceAudio.swift` and `ios/Runner/IdentityStore.swift`.
+The iOS code for audio, the saved identity and the Bluetooth radio is in
+`ios/Runner/VoiceAudio.swift`, `ios/Runner/IdentityStore.swift` and
+`ios/Runner/BleSerial.swift`.
 
 ### Tests
 
@@ -462,8 +473,9 @@ The CMake project in `native/` pins
   settings
 
 The Android app packages all three for ARM64, 32-bit ARM, and x86-64, and the
-iOS app links the first two statically. Codec2 is not built for iOS, which has no
-radio connection yet. It is licensed under the LGPL 2.1 and is its own library.
+iOS app links all three statically, Codec2 as its own archive so that only the
+parts the app calls are included. Codec2 is licensed under the LGPL 2.1 and is
+its own library.
 The web module contains the announce code only.
 
 To build and test on the host, with Git, a C compiler, and
