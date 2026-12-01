@@ -15,6 +15,9 @@ const _codingRate = 0x05;
 const _radioState = 0x06;
 const _detect = 0x08;
 const _leave = 0x0a;
+const _airtimeShort = 0x0b;
+const _airtimeLong = 0x0c;
+const _ready = 0x0f;
 const _rssi = 0x23;
 const _snr = 0x24;
 const _platform = 0x48;
@@ -47,6 +50,7 @@ class RNode {
   final ByteLink _link;
   final _decoder = KissDecoder();
   final _packets = StreamController<RadioPacket>();
+  final _readiness = StreamController<void>.broadcast();
   late final StreamSubscription<Uint8List> _subscription;
   void Function(KissFrame)? _onReply;
   Completer<void>? _waiting;
@@ -56,6 +60,9 @@ class RNode {
 
   /// Received packets. Ends with an [RNodeException] if the radio is lost.
   Stream<RadioPacket> get packets => _packets.stream;
+
+  /// One event each time the radio says it can take another packet.
+  Stream<void> get ready => _readiness.stream;
 
   /// Detects the device on [link] and turns its radio on with [settings].
   /// Closes [link] on failure. [settle] allows for boards that restart when
@@ -152,6 +159,8 @@ class RNode {
       return pending.isEmpty;
     });
     for (final MapEntry(key: command, value: (_, data)) in wanted.entries) {
+      // The limits must be in place before anything can be transmitted.
+      if (command == _radioState) await _limitAirtime(settings);
       await _command(command, data);
     }
     await reply.timeout(
@@ -161,6 +170,18 @@ class RNode {
         '${pending.map((command) => wanted[command]!.$1).join(', ')}',
       ),
     );
+  }
+
+  /// Not waited for: not every firmware echoes these.
+  Future<void> _limitAirtime(RadioSettings settings) async {
+    for (final (command, percent) in [
+      (_airtimeShort, settings.airtimeShort),
+      (_airtimeLong, settings.airtimeLong),
+    ]) {
+      if (percent == null) continue;
+      final hundredths = (percent * 100).round();
+      await _command(command, [(hundredths >> 8) & 0xff, hundredths & 0xff]);
+    }
   }
 
   static bool _matches(int command, List<int> expected, List<int> actual) {
@@ -213,6 +234,8 @@ class RNode {
       } else if (command == _data && data.isNotEmpty) {
         _packets.add((data: data, rssi: _lastRssi, snr: _lastSnr));
         _lastRssi = _lastSnr = null;
+      } else if (command == _ready) {
+        _readiness.add(null);
       } else {
         _onReply?.call(frame);
       }
@@ -236,6 +259,7 @@ class RNode {
     // Not awaited: neither future completes without an active listener.
     unawaited(_subscription.cancel());
     unawaited(_packets.close());
+    unawaited(_readiness.close());
     try {
       await _link.close();
     } catch (_) {

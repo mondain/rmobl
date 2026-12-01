@@ -7,6 +7,8 @@ class RadioSettings {
     required this.spreadingFactor,
     required this.codingRate,
     required this.txPower,
+    this.airtimeShort,
+    this.airtimeLong,
   });
 
   /// In Hz.
@@ -22,6 +24,10 @@ class RadioSettings {
   /// In dBm.
   final int txPower;
 
+  /// Short and long term airtime limits in percent. Left null, the radio's own
+  /// setting stands.
+  final double? airtimeShort, airtimeLong;
+
   /// Why these values cannot be sent to a radio, or null. The radio applies
   /// its own, narrower limits.
   String? get problem {
@@ -36,6 +42,11 @@ class RadioSettings {
     }
     if (codingRate < 5 || codingRate > 8) return 'Coding rate must be 5 to 8';
     if (txPower < 0 || txPower > 37) return 'TX power must be 0 to 37 dBm';
+    for (final limit in [airtimeShort, airtimeLong]) {
+      if (limit != null && !(limit > 0 && limit <= 100)) {
+        return 'Airtime limits must be above 0 and at most 100 percent';
+      }
+    }
     return null;
   }
 }
