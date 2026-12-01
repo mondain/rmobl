@@ -17,6 +17,9 @@ abstract interface class PacketTransport {
 
   void send(Uint8List packet);
 
+  /// How many packets given to [send] have yet to go.
+  int get waiting;
+
   Future<void> close();
 }
 

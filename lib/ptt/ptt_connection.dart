@@ -1,4 +1,5 @@
 import '../network/packet_transport.dart';
+import '../radio/radio_voice.dart';
 
 /// How often push-to-talk repeats itself on a connection, and how long it waits.
 class PttTiming {
@@ -46,6 +47,9 @@ class PttConnection {
     this.radio = false,
     this.lostMessage = 'The connection closed.',
     this.abandon,
+    this.voice,
+    this.voiceDelay = Duration.zero,
+    this.airtimeLimited = false,
   });
 
   /// Throws a [ConnectionException] when it can say why it failed.
@@ -55,10 +59,19 @@ class PttConnection {
   final int bitrate;
   final PttTiming timing;
 
-  /// A radio carries no voice yet, and takes time to let go of.
+  /// A radio codes voice for its settings, and takes time to let go of.
   final bool radio;
   final String lostMessage;
 
   /// Called when an [open] still under way is no longer wanted.
   final void Function()? abandon;
+
+  /// How voice is coded on a radio, or null where its settings carry none.
+  final VoicePlan? voice;
+
+  /// About how far behind speech is heard on a radio.
+  final Duration voiceDelay;
+
+  /// Whether the operator entered an airtime limit for the radio.
+  final bool airtimeLimited;
 }

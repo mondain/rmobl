@@ -471,7 +471,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final canTalk = ptt == null
         ? _session.hasDestination
         : ptt.linkedPeer == _destination.text.trim().toLowerCase() &&
-              !ptt.overRadio &&
+              !(ptt.overRadio && ptt.radioVoice == null) &&
               !ptt.receiving;
 
     return Scaffold(

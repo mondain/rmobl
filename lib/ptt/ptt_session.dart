@@ -1,14 +1,17 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
 import '../audio/voice_audio.dart';
+import '../audio/radio_codec.dart';
 import '../audio/voice_codec.dart';
 import '../network/network_session.dart';
 import '../network/packet_transport.dart';
 import 'identity_file.dart';
 import 'identity_text.dart';
+import '../radio/radio_voice.dart';
 import 'ptt_connection.dart';
 import 'ptt_identity.dart';
 import 'ptt_node.dart';
@@ -27,8 +30,15 @@ const pttEnd = 2;
 const pttAccept = 3;
 const pttAsk = 4;
 
+/// Voice over a radio: the mode, the press, the packet's number within it and
+/// then coded frames. [pttEnd] over a radio is followed by the press.
+const pttBundle = 5;
+
+/// Packets the radio has yet to take beyond which voice is dropped.
+const _mostWaiting = 2;
+
 /// Live half-duplex voice with one peer, through a Reticulum node on TCP, or over
-/// a radio, which for now only finds and links peers. The microphone runs only between [startTalking] and [stopTalking]. No audio goes
+/// a radio, where several frames share a packet. The microphone runs only between [startTalking] and [stopTalking]. No audio goes
 /// either way until the called side accepts the caller. Trusted destinations are
 /// accepted at once. So is a chosen peer, and choices made while connected last
 /// until the connection ends.
@@ -41,6 +51,7 @@ class PttSession extends ChangeNotifier {
     required this._connect,
     required this._audio,
     required this._createCodec,
+    required this._createRadioCodec,
   });
 
   static const maxPeers = 20;
@@ -60,6 +71,7 @@ class PttSession extends ChangeNotifier {
   final Connect _connect;
   final VoiceAudio _audio;
   final VoiceCodec Function() _createCodec;
+  final RadioCodec Function(RadioVoice) _createRadioCodec;
 
   PttState _state = PttState.disconnected;
   // The connection in use, or last used.
@@ -101,6 +113,19 @@ class PttSession extends ChangeNotifier {
   VoiceCodec? _encoder;
   VoiceCodec? _decoder;
   Timer? _silenceTimer;
+
+  // The press being sent over radio: its number, the frames gathered for the
+  // next packet and that packet's number.
+  RadioCodec? _radioEncoder;
+  final _frames = <Uint8List>[];
+  int _press = 0;
+  int _sequence = 0;
+
+  // The press heard over radio, how far it got, and the last one that ended.
+  RadioCodec? _radioDecoder;
+  int? _heardPress;
+  int _heardSequence = 0;
+  int? _endedPress;
   bool _disposed = false;
 
   PttState get state => _state;
@@ -118,11 +143,22 @@ class PttSession extends ChangeNotifier {
   /// Announced peers, in the order first heard.
   List<String> get peers => List.unmodifiable(_peers);
 
-  /// Whether a radio is in use, which carries no voice.
+  /// Whether a radio is in use.
   bool get overRadio => _state != PttState.disconnected && _via.radio;
 
+  /// How voice is coded on the radio in use, or null.
+  VoicePlan? get radioVoice => overRadio ? _via.voice : null;
+
+  /// About how far behind voice over the radio is heard.
+  Duration get radioDelay => _via.voiceDelay;
+
+  /// Whether the radio in use was given an airtime limit.
+  bool get airtimeLimited => _via.airtimeLimited;
+
+  bool get _noVoice => _via.radio && _via.voice == null;
+
   bool get talking => _capture != null;
-  bool get receiving => _decoder != null;
+  bool get receiving => _decoder != null || _radioDecoder != null;
 
   /// Connects to a Reticulum node on TCP.
   Future<void> connect(String host, String port) async {
@@ -279,8 +315,8 @@ class PttSession extends ChangeNotifier {
     _notify();
   }
 
-  String get _linkedMessage => _via.radio
-      ? 'Linked. Talking is not available over radio yet.'
+  String get _linkedMessage => _noVoice
+      ? 'Linked. Voice is not available at these settings.'
       : 'Ready to talk';
 
   static int _ticksIn(Duration duration) =>
@@ -439,6 +475,8 @@ class PttSession extends ChangeNotifier {
     _stopCapture();
     _stopPlayback();
     _answerTimer?.cancel();
+    // Another link numbers its presses afresh.
+    _heardPress = _endedPress = null;
     _message = switch (_stage) {
       _Link.ringing => 'The caller hung up.',
       _Link.waiting => 'The peer did not accept.',
@@ -469,8 +507,8 @@ class PttSession extends ChangeNotifier {
         if (_stage == _Link.open) node.send(Uint8List.fromList([pttAccept]));
         return false;
       default:
-        // A radio carries no voice, whatever the other side sends.
-        return _stage == _Link.open && !_via.radio && _received(data);
+        if (_stage != _Link.open) return false;
+        return _via.radio ? _receivedBundle(data) : _received(data);
     }
   }
 
@@ -499,8 +537,8 @@ class PttSession extends ChangeNotifier {
   }
 
   Future<void> startTalking() async {
-    if (overRadio) {
-      _message = 'Talking is not available over radio yet.';
+    if (overRadio && _noVoice) {
+      _message = 'Voice is not available at these settings.';
       _notify();
       return;
     }
@@ -517,7 +555,14 @@ class PttSession extends ChangeNotifier {
         return;
       }
       if (talk != _talk || !_canTalk) return;
-      _encoder = _createCodec();
+      if (_via.voice case final plan? when _via.radio) {
+        _radioEncoder = _createRadioCodec(plan.voice);
+        _press = (_press + 1) & 0xff;
+        _sequence = 0;
+        _frames.clear();
+      } else {
+        _encoder = _createCodec();
+      }
       _capture = _audio.capture().listen(
         _sendFrame,
         onError: (Object _) {
@@ -539,6 +584,13 @@ class PttSession extends ChangeNotifier {
   bool get _canTalk => linkedPeer != null && !talking && !receiving;
 
   void _sendFrame(Int16List frame) {
+    if (_radioEncoder case final radio?) {
+      final coded = radio.encode(frame);
+      if (coded == null) return;
+      _frames.add(coded);
+      if (_frames.length >= _via.voice!.frames) _use(_sendBundle);
+      return;
+    }
     final encoder = _encoder;
     if (encoder == null) return;
     _use((node) {
@@ -549,9 +601,35 @@ class PttSession extends ChangeNotifier {
   void stopTalking() {
     _talk++;
     if (!talking) return;
+    final radio = _radioEncoder != null;
+    if (radio && _frames.isNotEmpty) _use(_sendBundle);
     _stopCapture();
-    _use((node) => node.send(Uint8List.fromList([pttEnd])));
+    _use((node) => node.send(Uint8List.fromList([pttEnd, if (radio) _press])));
     _notify();
+  }
+
+  /// Sends the frames gathered, unless the radio has fallen behind: late voice
+  /// is worse than a gap.
+  void _sendBundle(PttNode node) {
+    final voice = _via.voice!.voice;
+    final sequence = _sequence;
+    _sequence = (_sequence + 1) & 0xff;
+    if (_transport!.waiting >= _mostWaiting) {
+      _frames.clear();
+      _message = 'The radio cannot keep up.';
+      _notify();
+      return;
+    }
+    node.send(
+      Uint8List.fromList([
+        pttBundle,
+        voice.id,
+        _press,
+        sequence,
+        for (final frame in _frames) ...frame,
+      ]),
+    );
+    _frames.clear();
   }
 
   void _stopCapture() {
@@ -561,6 +639,9 @@ class PttSession extends ChangeNotifier {
     unawaited(capture.cancel().catchError((Object _) {}));
     _encoder?.close();
     _encoder = null;
+    _radioEncoder?.close();
+    _radioEncoder = null;
+    _frames.clear();
   }
 
   /// Returns true if receiving started or ended.
@@ -584,6 +665,66 @@ class PttSession extends ChangeNotifier {
     return started;
   }
 
+  /// Returns true if receiving started or ended.
+  bool _receivedBundle(Uint8List data) {
+    if (data[0] == pttEnd) {
+      if (data.length < 2) return false;
+      _endedPress = data[1];
+      return data[1] == _heardPress && _finishPlayback();
+    }
+    if (data[0] != pttBundle || data.length < 5 || talking) return false;
+    final voice = RadioVoice.of(data[1]);
+    final size = data.length - 4;
+    if (voice == null || size % voice.frameBytes != 0) return false;
+    final press = data[2];
+    final sequence = data[3];
+    if (press == _endedPress) return false;
+    // Numbers wrap, so the nearer way round tells which came first.
+    int ahead(int from, int to) => (to - from) & 0xff;
+    final heard = _heardPress;
+    if (heard != null && press != heard) {
+      if (ahead(heard, press) >= 128) return false;
+      _releaseDecoder();
+    } else if (heard != null) {
+      final step = ahead(_heardSequence, sequence);
+      if (step == 0 || step >= 128) return false;
+    }
+    final started = !receiving;
+    final count = size ~/ voice.frameBytes;
+    try {
+      final decoder = _radioDecoder ??= _createRadioCodec(voice);
+      if (started) _ignoreErrors(_audio.startPlayback());
+      // Silence for what was lost, so that speech keeps its time.
+      final lost = started || press != heard
+          ? 0
+          : ahead(_heardSequence, sequence) - 1;
+      for (var i = 0; i < min(lost, 3) * count; i++) {
+        decoder.silence().forEach(_play);
+      }
+      for (var at = 4; at < data.length; at += voice.frameBytes) {
+        decoder
+            .decode(Uint8List.sublistView(data, at, at + voice.frameBytes))
+            .forEach(_play);
+      }
+    } catch (_) {
+      // A packet that does not decode is dropped.
+    }
+    _heardPress = press;
+    _heardSequence = sequence;
+    if (_radioDecoder == null) return false;
+    var length = Duration(milliseconds: count * voice.frameMs);
+    if (_via.voice case final plan? when bundleLength(plan) > length) {
+      length = bundleLength(plan);
+    }
+    _silenceTimer?.cancel();
+    _silenceTimer = Timer(length * 2 + const Duration(seconds: 1), () {
+      if (_finishPlayback()) _notify();
+    });
+    return started;
+  }
+
+  void _play(Int16List frame) => _ignoreErrors(_audio.write(frame));
+
   bool _finishPlayback() {
     if (!receiving) return false;
     _releaseDecoder();
@@ -602,6 +743,8 @@ class PttSession extends ChangeNotifier {
     _silenceTimer = null;
     _decoder?.close();
     _decoder = null;
+    _radioDecoder?.close();
+    _radioDecoder = null;
   }
 
   // Playback fails when the app is not in the foreground.
@@ -649,6 +792,7 @@ class PttSession extends ChangeNotifier {
     _answered.clear();
     _heardAt.clear();
     _lastLink = null;
+    _heardPress = _endedPress = null;
     _ticks = 0;
     // A lost radio needs no waiting, and has said why.
     if (_via.radio && closing != null && message == 'Disconnected.') {

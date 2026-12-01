@@ -340,10 +340,24 @@ class _PttPanelState extends State<PttPanel> {
           }),
         ),
         if (session.overRadio && session.state == PttState.connected) ...[
-          const Text(
-            'Talking is not available over radio yet.',
-            textAlign: TextAlign.center,
-          ),
+          if (session.radioVoice case final voice?) ...[
+            Text(
+              'Voice: ${voice.voice.label}, about '
+              '${(session.radioDelay.inMilliseconds / 1000).toStringAsFixed(1)}'
+              ' s behind',
+              textAlign: TextAlign.center,
+            ),
+            if (!session.airtimeLimited)
+              const Text(
+                'No airtime limit is set: the radio may allow under a minute '
+                'of talking an hour.',
+                textAlign: TextAlign.center,
+              ),
+          ] else
+            const Text(
+              'Voice is not available at these settings.',
+              textAlign: TextAlign.center,
+            ),
           TextButton(
             onPressed: session.announce,
             child: const Text('Announce again'),

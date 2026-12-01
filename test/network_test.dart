@@ -64,6 +64,9 @@ class FakeTransport implements PacketTransport {
   void send(Uint8List packet) => sent.add(packet);
 
   @override
+  int get waiting => 0;
+
+  @override
   Future<void> close() async => closed = true;
 
   void hear(int id) => incoming.add(Uint8List.fromList([0xaa, id]));

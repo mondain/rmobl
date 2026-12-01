@@ -11,7 +11,10 @@ import 'ptt_fakes.dart';
 
 const warning =
     "At these settings, presence messages may use up the radio's airtime limit.";
-const noVoice = 'Talking is not available over radio yet.';
+const noVoice = 'Voice is not available at these settings.';
+const noLimit =
+    'No airtime limit is set: the radio may allow under a minute of talking '
+    'an hour.';
 const nonePaired =
     "No paired RNode found. Pair it in the phone's Bluetooth settings.";
 const rnode = (id: 'CF:00:00:00:00:01', name: 'RNode 0001');
@@ -133,7 +136,7 @@ void main() {
     expect(sent[0x05], [5]);
     expect(harness.usedBitrate, 12500);
     expect(find.text(localHex), findsOneWidget);
-    expect(find.text(noVoice), findsOneWidget);
+    expect(find.textContaining('Voice: Codec2 3200'), findsOneWidget);
     await disconnect(tester);
     expect(find.text('Connect to radio'), findsOneWidget);
     expect(serial.radio.closed, isTrue);
@@ -203,9 +206,18 @@ void main() {
     expect(find.text('Heltec'), findsOneWidget);
   });
 
-  testWidgets('disables talk over radio', (tester) async {
+  /// Linked to [peer] over the radio, with these settings.
+  Future<void> link(
+    WidgetTester tester, {
+    String bandwidth = '500',
+    String spreadingFactor = '8',
+    String airtime = '',
+  }) async {
     await open(tester);
-    await prepare(tester);
+    await tap(tester, 'USB radio');
+    await tap(tester, 'T-Echo');
+    await fill(tester, bandwidth: bandwidth, spreadingFactor: spreadingFactor);
+    await tester.enterText(field('Long airtime limit % (optional)'), airtime);
     await connect(tester);
     serial.radio.reply(0x00, announceFrom(peer));
     await tester.pump();
@@ -214,16 +226,50 @@ void main() {
     serial.radio.reply(0x00, payload([3]));
     await tester.pump();
     await tester.pump();
+  }
 
-    expect(
-      find.text('Linked. Talking is not available over radio yet.'),
-      findsOneWidget,
-    );
+  Future<void> hold(WidgetTester tester) async {
     final gesture = await tester.startGesture(
       tester.getCenter(find.text('Hold to talk')),
     );
     await tester.pump(const Duration(milliseconds: 200));
     await gesture.up();
+    await tester.pump();
+  }
+
+  testWidgets('talks over radio, saying how voice is coded', (tester) async {
+    await link(tester);
+
+    expect(find.text('Voice: Codec2 3200, about 1.3 s behind'), findsOneWidget);
+    expect(find.text(noLimit), findsOneWidget);
+    expect(find.text(noVoice), findsNothing);
+    await hold(tester);
+
+    expect(harness.audio.captures, 1);
+    expect(harness.radioCodecs, hasLength(1));
+    await disconnect(tester);
+  });
+
+  testWidgets('says nothing of airtime once a limit is set', (tester) async {
+    await link(tester, airtime: '10');
+
+    expect(find.textContaining('Voice: Codec2 3200'), findsOneWidget);
+    expect(find.text(noLimit), findsNothing);
+    await disconnect(tester);
+  });
+
+  testWidgets('disables talk where the settings carry no voice', (
+    tester,
+  ) async {
+    await link(tester, bandwidth: '125', spreadingFactor: '9');
+
+    expect(find.text(noVoice), findsOneWidget);
+    expect(
+      find.text('Linked. Voice is not available at these settings.'),
+      findsOneWidget,
+    );
+    await hold(tester);
+
     expect(harness.audio.captures, 0);
     await disconnect(tester);
   });

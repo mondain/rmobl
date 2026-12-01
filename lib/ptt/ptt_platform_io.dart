@@ -5,6 +5,7 @@ import '../audio/voice_audio.dart';
 import '../native/hdlc.dart';
 import '../native/native_library.dart';
 import '../native/ptt_node.dart';
+import '../native/radio_codecs.dart';
 import '../network/tcp_transport.dart';
 import '../radio/channel_ble_serial.dart';
 import '../radio/channel_usb_serial.dart';
@@ -30,6 +31,7 @@ PttSession Function()? createPtt() {
     connect: (host, port) => TcpTransport.connect(host, port, HdlcFraming()),
     audio: const ChannelVoiceAudio(),
     createCodec: OpusVoiceCodec.new,
+    createRadioCodec: createRadioCodec,
   );
 }
 

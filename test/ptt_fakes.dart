@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:rmobl/audio/radio_codec.dart';
 import 'package:rmobl/audio/voice_audio.dart';
 import 'package:rmobl/audio/voice_codec.dart';
 import 'package:rmobl/contacts/contact.dart';
@@ -12,6 +13,7 @@ import 'package:rmobl/ptt/ptt_identity.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
 import 'package:rmobl/radio/byte_link.dart';
+import 'package:rmobl/radio/radio_voice.dart';
 import 'package:rmobl/radio/serial_devices.dart';
 
 import 'radio/fake_rnode.dart';
@@ -115,6 +117,10 @@ class FakeTransport implements PacketTransport {
   final sent = <Uint8List>[];
   bool closed = false;
 
+  /// Packets still to be sent, as a slow radio would have.
+  @override
+  int waiting = 0;
+
   /// While set, closing does not finish until it completes.
   Completer<void>? holdClose;
 
@@ -200,6 +206,29 @@ class FirstSampleCodec implements VoiceCodec {
   void close() {}
 }
 
+/// Codes the first sample of each frame, and plays -1 for what is missing.
+class FakeRadioCodec implements RadioCodec {
+  FakeRadioCodec(this.voice);
+
+  final RadioVoice voice;
+  bool closed = false;
+
+  @override
+  Uint8List encode(Int16List frame) =>
+      Uint8List(voice.frameBytes)..[0] = frame[0];
+
+  @override
+  List<Int16List> decode(Uint8List coded) => [
+    Int16List(voiceFrameSamples)..[0] = coded[0],
+  ];
+
+  @override
+  List<Int16List> silence() => [Int16List(voiceFrameSamples)..[0] = -1];
+
+  @override
+  void close() => closed = true;
+}
+
 class MemorySecretStore implements SecretStore {
   Uint8List? saved;
   bool failing = false;
@@ -249,6 +278,7 @@ class PttHarness {
   int? usedBitrate;
   final transport = FakeTransport();
   final audio = StreamingAudio();
+  final radioCodecs = <FakeRadioCodec>[];
   String? address;
 
   late final session = PttSession(
@@ -267,6 +297,11 @@ class PttHarness {
     },
     audio: audio,
     createCodec: FirstSampleCodec.new,
+    createRadioCodec: (voice) {
+      final codec = FakeRadioCodec(voice);
+      radioCodecs.add(codec);
+      return codec;
+    },
   );
 }
 
