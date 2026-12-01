@@ -9,9 +9,8 @@ if(POLICY CMP0135)
 endif()
 
 option(RMOBL_BUILD_OPUS "Build the RMobl voice codec" ON)
-# Only radio voice uses Codec2: not on the web, and not on iOS, which has no
-# radio yet.
-if(EMSCRIPTEN OR IOS OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+# Only radio voice uses Codec2, and the web has no radio.
+if(EMSCRIPTEN)
     set(rmobl_codec2_default OFF)
 else()
     set(rmobl_codec2_default ON)

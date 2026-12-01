@@ -1,5 +1,4 @@
 import 'dart:ffi';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'codec2.dart';
@@ -12,8 +11,7 @@ Future<NativeStatus?> check() async {
   return (
     reticulum: _passes(_checkReticulum),
     opus: _passes(_checkOpus),
-    // Not built for iOS.
-    codec2: Platform.isAndroid ? _passes(_checkCodec2) : null,
+    codec2: _passes(_checkCodec2),
   );
 }
 
