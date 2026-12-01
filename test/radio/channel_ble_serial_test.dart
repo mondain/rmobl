@@ -55,6 +55,46 @@ void main() {
 
   test('names what is missing', () {
     expect(ble.missing, 'The radio is no longer paired');
+    expect(
+      ble.noneFound,
+      "No paired RNode found. Pair it in the phone's Bluetooth settings.",
+    );
+  });
+
+  group('on iOS', () {
+    const iosBle = ChannelBleSerial(ios: true);
+
+    test('names what is missing', () {
+      expect(
+        iosBle.missing,
+        'The radio was not found. Check that it is on and nearby',
+      );
+      expect(
+        iosBle.noneFound,
+        'No RNode found. Check that it is on and nearby, then tap Refresh.',
+      );
+    });
+
+    for (final (code, message) in [
+      (
+        'permission',
+        'Bluetooth permission was refused. Allow it for RMobl in Settings',
+      ),
+      ('off', 'Bluetooth is off'),
+      (
+        'unpaired',
+        'The radio did not pair. Check the PIN; if the radio was reset, '
+            'forget it in Settings > Bluetooth',
+      ),
+      ('unreachable', 'Could not reach the radio over Bluetooth'),
+      ('service', 'This device has no RNode Bluetooth service'),
+    ]) {
+      test('says why a radio did not open: $code', () async {
+        failure = code;
+
+        await expectLater(iosBle.open(device), says(message));
+      });
+    }
   });
 
   for (final (code, message) in [
@@ -131,6 +171,12 @@ void main() {
       await link.close();
     });
   }
+
+  test('ends an open still under way by closing', () async {
+    await ble.cancel();
+
+    expect(calls.map((c) => c.method), ['close']);
+  });
 
   test('closes once', () async {
     final link = await ble.open(device);

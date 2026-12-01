@@ -38,7 +38,8 @@ void main() {
     serial = FakeSerialDevices();
     bluetooth = FakeSerialDevices()
       ..devices = [rnode]
-      ..missing = 'The radio is no longer paired';
+      ..missing = 'The radio is no longer paired'
+      ..noneFound = nonePaired;
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -429,6 +430,20 @@ void main() {
     expect(find.text('No USB device found.'), findsNothing);
   });
 
+  testWidgets("says what the platform says of finding no radio", (
+    tester,
+  ) async {
+    await open(tester);
+    bluetooth
+      ..devices = []
+      ..noneFound = 'No RNode found nearby.';
+    await tap(tester, 'Bluetooth radio');
+    await tester.pump();
+
+    expect(find.text('No RNode found nearby.'), findsOneWidget);
+    expect(find.text(nonePaired), findsNothing);
+  });
+
   testWidgets('says why the radios cannot be listed', (tester) async {
     await open(tester);
     bluetooth.listFailure = const ConnectionException('Bluetooth is off');
@@ -494,6 +509,24 @@ void main() {
     await tester.pump();
     await connect(tester);
     expect(serial.opened, (id: '1', name: 'T-Echo'));
+    await disconnect(tester);
+  });
+
+  testWidgets('ends a Bluetooth connection still being made', (tester) async {
+    await open(tester);
+    await tap(tester, 'Bluetooth radio');
+    await tap(tester, 'RNode 0001');
+    await fill(tester);
+    bluetooth.holdOpen = Completer<void>();
+    await connect(tester);
+
+    await tap(tester, 'Disconnect from radio');
+
+    expect(bluetooth.cancels, 1);
+    expect(find.text('Connect to radio'), findsOneWidget);
+
+    await connect(tester);
+    expect(find.text(localHex), findsOneWidget);
     await disconnect(tester);
   });
 

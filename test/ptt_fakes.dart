@@ -324,6 +324,9 @@ class FakeSerialDevices implements SerialDevices {
   @override
   String missing = 'The USB device is no longer attached';
 
+  @override
+  String noneFound = 'No USB device found.';
+
   /// Thrown by [list] when set.
   Object? listFailure;
   int opens = 0;
@@ -331,6 +334,11 @@ class FakeSerialDevices implements SerialDevices {
 
   /// The radio most recently opened.
   late FakeRNode radio;
+
+  int cancels = 0;
+
+  /// While set, [open] waits for it; [cancel] fails it.
+  Completer<void>? holdOpen;
 
   @override
   Future<List<SerialDevice>> list() async {
@@ -346,6 +354,14 @@ class FakeSerialDevices implements SerialDevices {
     }
     opened = device;
     opens++;
+    if (holdOpen case final hold?) await hold.future;
     return radio = FakeRNode();
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    holdOpen?.completeError(const ConnectionException('Could not open'));
+    holdOpen = null;
   }
 }

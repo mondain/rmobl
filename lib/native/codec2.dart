@@ -7,7 +7,7 @@ import '../audio/radio_codec.dart';
 import 'native_library.dart';
 
 // Dart bindings for native/codec2_codec.h. Only import this where dart:ffi and
-// the packaged library are available: not on iOS yet.
+// the packaged library are available: not on the web.
 
 typedef _Codec = Pointer<Void>;
 typedef _FreeNative = Void Function(_Codec);

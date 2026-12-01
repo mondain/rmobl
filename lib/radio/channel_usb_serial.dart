@@ -16,6 +16,9 @@ class ChannelUsbSerial implements SerialDevices {
   String get missing => 'The USB device is no longer attached';
 
   @override
+  String get noneFound => 'No USB device found.';
+
+  @override
   Future<List<SerialDevice>> list() async => [
     for (final device
         in await _methods.invokeListMethod<Map<Object?, Object?>>('list') ??
@@ -37,4 +40,8 @@ class ChannelUsbSerial implements SerialDevices {
     }
     return ChannelByteLink(_methods, _data);
   }
+
+  /// Opening a port does not wait for the device, so there is nothing to end.
+  @override
+  Future<void> cancel() async {}
 }

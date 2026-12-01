@@ -1,5 +1,6 @@
 #include "Generated.xcconfig"
 
 // Links the native libraries that tool/build_ios_native.sh builds. Dart finds
-// their symbols in the app itself, so every object must be kept.
-OTHER_LDFLAGS = $(inherited) -force_load $(SRCROOT)/native/$(PLATFORM_NAME)/librmobl_native.a
+// their symbols in the app itself, so every object of ours must be kept. Of
+// Codec2 only what those objects call is linked.
+OTHER_LDFLAGS = $(inherited) -force_load $(SRCROOT)/native/$(PLATFORM_NAME)/librmobl_native.a $(SRCROOT)/native/$(PLATFORM_NAME)/libcodec2.a
