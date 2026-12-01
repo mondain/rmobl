@@ -8,6 +8,9 @@ abstract interface class SerialDevices {
   /// What to say when the chosen device is no longer there.
   String get missing;
 
+  /// What to say when there are none.
+  String get noneFound;
+
   /// Throws a ConnectionException that says why they cannot be listed.
   Future<List<SerialDevice>> list();
 

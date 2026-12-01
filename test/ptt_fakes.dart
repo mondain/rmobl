@@ -324,6 +324,9 @@ class FakeSerialDevices implements SerialDevices {
   @override
   String missing = 'The USB device is no longer attached';
 
+  @override
+  String noneFound = 'No USB device found.';
+
   /// Thrown by [list] when set.
   Object? listFailure;
   int opens = 0;

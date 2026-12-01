@@ -39,6 +39,5 @@ PttSession Function()? createPtt() {
 SerialDevices? createSerialDevices() =>
     Platform.isAndroid && hasNativeLibraries ? const ChannelUsbSerial() : null;
 
-/// iOS comes later.
 SerialDevices? createBluetoothDevices() =>
-    Platform.isAndroid && hasNativeLibraries ? const ChannelBleSerial() : null;
+    hasNativeLibraries ? ChannelBleSerial(ios: Platform.isIOS) : null;
