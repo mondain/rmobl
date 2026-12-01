@@ -6,8 +6,8 @@
   with the status and navigation bars cropped off. All show it not connected.
 
 The editable SVGs are in `assets/branding/`. To regenerate the PNGs and
-Android launcher icons, run `python3 tool/render_branding.py` with system
-librsvg, Cairo and GdkPixbuf installed. The foreground is inset for Android adaptive
+the Android and iOS app icons, run `python3 tool/render_branding.py` with
+system librsvg, Cairo and GdkPixbuf installed. The foreground is inset for Android adaptive
 icon masks; the legacy launcher icons use the same artwork.
 
 Before submitting, upload the screenshots in Play Console, taking new ones if
