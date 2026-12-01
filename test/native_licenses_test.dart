@@ -19,5 +19,6 @@ void main() {
     expect(texts['Monocypher'], contains('Loup Vaillant'));
     expect(texts['libopus'], contains('Xiph.Org'));
     expect(texts['usb-serial-for-android'], contains('Mike Wakerly'));
+    expect(texts['Codec2'], contains('LESSER GENERAL PUBLIC LICENSE'));
   });
 }

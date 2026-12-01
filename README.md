@@ -8,8 +8,9 @@ and iOS devices.
 It is early software. Full-duplex calls are still simulated, and RMobl does
 not yet talk to Sideband or LXST.
 
-On Android it can also find and link another RMobl install
-[over an RNode radio](#over-an-rnode-radio), without voice so far.
+On Android it can also talk to another RMobl install
+[over an RNode radio](#over-an-rnode-radio). Voice over radio is new and has not
+been heard on the air yet.
 
 ## What works
 
@@ -19,8 +20,9 @@ On Android it can also find and link another RMobl install
 | Calls | Simulated | Simulated | Simulated |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
-| Push-to-talk connection over a Bluetooth RNode, without voice | Tried briefly | No | No |
-| Push-to-talk connection over a USB RNode, without voice | Built, not yet tried | No | No |
+| Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | No |
+| Push-to-talk connection over a USB RNode | Built, not yet tried | No | No |
+| Voice over an RNode | Built, not yet tried | No | No |
 | Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No |
 | Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
 
@@ -47,8 +49,7 @@ those from source.
 
 Two phones running RMobl can talk, half-duplex. They need Android 7 or newer,
 or iOS 15 or newer. They reach each other through a Reticulum node, as described
-here. Android can instead use [an RNode radio](#over-an-rnode-radio), which
-does not carry voice yet.
+here. Android can instead use [an RNode radio](#over-an-rnode-radio).
 
 ### Set up a node
 
@@ -144,8 +145,9 @@ called as soon as it is heard.
 ## Over an RNode radio
 
 On Android, push-to-talk can use an RNode LoRa radio, on USB or Bluetooth LE,
-in place of a server. It finds and links peers only: **there is no voice over
-radio yet**.
+in place of a server. It finds and links peers, and carries voice where the
+radio settings allow. **Voice over radio has been tested in software only**:
+no one has listened to it between two radios yet.
 
 **Bluetooth** has had one short test: a Pixel 10 Pro XL with a LilyGo T-Echo and
 a moto g power (2026) with a XIAO nRF52840 Wio-SX1262, both boards in
@@ -184,6 +186,36 @@ firmware 1.52 or newer. A board running
 
 The settings are remembered and filled in next time, but nothing connects by
 itself.
+
+### Talking over radio
+
+A radio carries far less than a network, so speech is coded much harder and sent
+several 20 or 40 ms frames to a packet. The app picks the mode from the settings
+you enter: the best one that takes at most 70% of the channel, counting the time
+the radio waits for a clear channel before each packet. The screen shows the
+mode and about how far behind speech is heard. For example, calculated rather
+than measured:
+
+| Settings | Voice | Behind, about |
+| --- | --- | --- |
+| SF6, 500 kHz | Opus 8 kbit/s | 0.4 s |
+| SF8, 500 kHz | Codec2 3200 | 1.3 s |
+| SF7, 125 kHz | Codec2 1600 | 1.8 s |
+| SF9, 125 kHz and slower | none | |
+
+Codec2 at these rates sounds synthetic. Opus needs a fast setting, which
+reaches less far.
+
+- Hold to talk works as with a server, one side at a time. If both press at
+  once, neither hears the other.
+- A lost packet is a gap; nothing is sent again.
+- **Talking uses most of the channel.** With no airtime limit entered,
+  Reticulum-C's `rnode` mode allows under a minute of talking in an hour. The
+  app never raises a limit by itself. Audio held back by the limit can arrive up
+  to a minute late, or not at all, and the sender is not told.
+- If the radio stops taking packets, audio is dropped and the app says the radio
+  cannot keep up.
+- Both phones need a version with radio voice. An older one hears nothing.
 
 Air time is scarce, so radio timing is slower than with a server:
 
@@ -321,7 +353,8 @@ flutter run
 
 Android builds compile the native libraries. They need Git, and CMake 3.22.1
 and the NDK from the Android SDK, which Gradle can install. The first build
-downloads the Reticulum-C and libopus sources.
+downloads the Reticulum-C, libopus and Codec2 sources, and building Codec2 also
+needs a C compiler for your own computer.
 
 ```sh
 flutter build apk --debug
@@ -403,18 +436,22 @@ flutter test integration_test/audio_test.dart -d <device-id>
 ### Native code
 
 The CMake project in `native/` pins
-[Reticulum-C](https://github.com/mondain/reticulum-c) v0.9.2 and
-[libopus](https://github.com/xiph/opus) 1.6.1. It builds two libraries:
+[Reticulum-C](https://github.com/mondain/reticulum-c) v0.9.2,
+[libopus](https://github.com/xiph/opus) 1.6.1 and
+[Codec2](https://github.com/drowe67/codec2) 1.2.0. It builds three libraries:
 
 - `rmobl_reticulum`: announces, TCP framing, and push-to-talk links and
   messages
 - `rmobl_opus`: the voice codec, with 20 ms mono frames at 16 kb/s wideband,
-  and a 12 kb/s narrowband profile for constrained links
+  a 12 kb/s narrowband profile, and 8 and 6 kb/s constant rate profiles for
+  radio voice
+- `rmobl_codec2`: Codec2 3200, 2400, 1600, 1200 and 700C, for slower radio
+  settings
 
-The Android app packages both for ARM64, 32-bit ARM, and x86-64, and the iOS
-app links both statically. The web module contains the announce code only.
-[Codec2](https://github.com/drowe67/codec2) remains a candidate for a future
-low-airtime radio profile.
+The Android app packages all three for ARM64, 32-bit ARM, and x86-64, and the
+iOS app links the first two statically. Codec2 is not built for iOS, which has no
+radio connection yet. It is licensed under the LGPL 2.1 and is its own library.
+The web module contains the announce code only.
 
 To build and test on the host, with Git, a C compiler, and
 [CMake](https://github.com/Kitware/CMake) 3.22 or newer:

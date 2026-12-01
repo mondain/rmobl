@@ -6,6 +6,6 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   test('the packaged native libraries load and run', () async {
-    expect(await checkNativeLibraries(), (reticulum: true, opus: true));
+    expect(await checkNativeLibraries(), (reticulum: true, opus: true, codec2: true));
   });
 }
