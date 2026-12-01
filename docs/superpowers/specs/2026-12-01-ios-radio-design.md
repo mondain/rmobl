@@ -1,6 +1,6 @@
 # Radio push-to-talk on iOS: design
 
-Status: draft, awaiting approval.
+Status: approved 2026-12-01.
 
 This is stage 3 of the
 [RNode connections design](2026-11-30-rnode-connections-design.md), extended with
