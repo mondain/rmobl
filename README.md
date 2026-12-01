@@ -16,7 +16,8 @@ not yet talk to Sideband or LXST.
 | Calls | Simulated | Simulated | Simulated |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
-| Push-to-talk connection over a USB or Bluetooth RNode, without voice | Built, not yet tried | No | No |
+| Push-to-talk connection over a Bluetooth RNode, without voice | Tried briefly | No | No |
+| Push-to-talk connection over a USB RNode, without voice | Built, not yet tried | No | No |
 | Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No |
 | Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
 
@@ -136,9 +137,17 @@ A device that comes back is not called again by itself; choose it to call it.
 
 On Android, push-to-talk can use an RNode LoRa radio, on USB or Bluetooth LE,
 in place of a server. It finds and links peers only: **there is no voice over
-radio yet**. This has been tested in software, not yet on the air. On a Pixel 10
-Pro XL, a paired RNode was listed under **Bluetooth radio**; the app has not
-yet connected to it.
+radio yet**.
+
+**Bluetooth** has had one short test: a Pixel 10 Pro XL with a LilyGo T-Echo and
+a moto g power (2026) with a XIAO nRF52840 Wio-SX1262, both boards in
+Reticulum-C's `rnode` mode, at 915 MHz, 500 kHz, spreading factor 8, coding rate
+4/5 and 1 dBm. The phones listed and linked each other, each noticed the other
+disconnecting, linked again after reconnecting, and a connection cancelled while
+it was being made did not stop the next one. Not tried: range, a long session,
+a radio switched off or out of reach, a peer that vanishes without saying so,
+and accepting a new caller over radio. **USB** has only been tested in
+software.
 
 Each phone needs its own radio, in range of the other's. A stock RNode needs
 firmware 1.52 or newer. A board running
