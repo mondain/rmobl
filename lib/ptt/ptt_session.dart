@@ -117,6 +117,7 @@ class PttSession extends ChangeNotifier {
   // The press being sent over radio: its number, the frames gathered for the
   // next packet and that packet's number.
   RadioCodec? _radioEncoder;
+  bool _fallingBehind = false;
   final _frames = <Uint8List>[];
   int _press = 0;
   int _sequence = 0;
@@ -158,6 +159,9 @@ class PttSession extends ChangeNotifier {
   bool get _noVoice => _via.radio && _via.voice == null;
 
   bool get talking => _capture != null;
+
+  /// Whether voice being spoken is dropped because the radio is behind.
+  bool get fallingBehind => talking && _fallingBehind;
   bool get receiving => _decoder != null || _radioDecoder != null;
 
   /// Connects to a Reticulum node on TCP.
@@ -560,6 +564,7 @@ class PttSession extends ChangeNotifier {
         _press = (_press + 1) & 0xff;
         _sequence = 0;
         _frames.clear();
+        _fallingBehind = false;
       } else {
         _encoder = _createCodec();
       }
@@ -617,8 +622,14 @@ class PttSession extends ChangeNotifier {
     if (_transport!.waiting >= _mostWaiting) {
       _frames.clear();
       _message = 'The radio cannot keep up.';
+      _fallingBehind = true;
       _notify();
       return;
+    }
+    if (_fallingBehind) {
+      _fallingBehind = false;
+      _message = 'Ready to talk';
+      _notify();
     }
     node.send(
       Uint8List.fromList([

@@ -13,7 +13,7 @@ class FakeRNode implements ByteLink {
   });
 
   /// Whether it says it is ready after each data frame.
-  final bool answersReady;
+  bool answersReady;
 
   final List<int> firmware;
 

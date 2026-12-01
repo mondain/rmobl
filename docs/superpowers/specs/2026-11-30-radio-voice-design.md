@@ -129,6 +129,12 @@ Audio that the radio itself holds back, as under an airtime limit, can arrive up
 to 60 s late and is then played unless a newer press or the end marker came
 first. The app cannot see that.
 
+Found in review: the radio queues up to 64 packets or 6144 bytes, so when the
+channel gives less than calculated, delay grows to about 11 s at SF8 and 500 kHz
+(over 30 s at the slowest settings) before READY is withheld. This falls short
+of the anti-goal on delay in section 4. Bounding it needs the radio to report
+what it has actually sent, which is not done.
+
 ### 7.5 Airtime
 
 Talking uses most of the channel while the button is held. With no limit

@@ -213,8 +213,14 @@ reaches less far.
   Reticulum-C's `rnode` mode allows under a minute of talking in an hour. The
   app never raises a limit by itself. Audio held back by the limit can arrive up
   to a minute late, or not at all, and the sender is not told.
-- If the radio stops taking packets, audio is dropped and the app says the radio
-  cannot keep up.
+- **Delay can grow on a busy channel.** The radio takes packets into its own
+  queue before sending them, and the app cannot see how many wait there. If the
+  channel gives less than calculated, because of other stations, interference
+  or an airtime limit, speech arrives later and later during a long press:
+  about 11 seconds behind at SF8 and 500 kHz, and over half a minute at the
+  slowest settings, before the queue is full. Only then is audio dropped and the
+  app says the radio cannot keep up. These figures are calculated, not
+  measured. Short presses limit the delay.
 - Both phones need a version with radio voice. An older one hears nothing.
 
 Air time is scarce, so radio timing is slower than with a server:

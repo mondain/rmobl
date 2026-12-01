@@ -454,7 +454,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     // Radio and device tests use the same hardware or network as a connection.
     final offline = ptt == null || ptt.state == PttState.disconnected;
     final status = ptt != null
-        ? ptt.talking
+        ? ptt.talking && !ptt.fallingBehind
               ? 'Talking'
               : ptt.receiving
               ? 'Receiving'

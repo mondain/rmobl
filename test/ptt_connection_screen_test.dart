@@ -250,6 +250,46 @@ void main() {
     await disconnect(tester);
   });
 
+  testWidgets('says while talking that the radio cannot keep up', (
+    tester,
+  ) async {
+    const behind = 'The radio cannot keep up.';
+    await link(tester);
+    // From now the radio takes one packet and then nothing more.
+    serial.radio.answersReady = false;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Hold to talk')),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    // Packets of 38 frames: one goes, two wait and the rest are dropped.
+    void speak(int packets) {
+      for (var i = 0; i < packets * 38; i++) {
+        harness.audio.speak(1);
+      }
+    }
+
+    speak(1);
+    await tester.pump();
+    expect(find.text('Talking'), findsOneWidget);
+    speak(4);
+    await tester.pump();
+    expect(find.text(behind), findsOneWidget);
+
+    // Once packets are taken again, so is the audio.
+    for (var i = 0; i < 4; i++) {
+      serial.radio.reply(0x0f, [1]);
+      await tester.pump();
+    }
+    speak(1);
+    await tester.pump();
+    expect(find.text(behind), findsNothing);
+    expect(find.text('Talking'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    await disconnect(tester);
+  });
+
   testWidgets('says nothing of airtime once a limit is set', (tester) async {
     await link(tester, airtime: '10');
 
