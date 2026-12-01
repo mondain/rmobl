@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../network/packet_transport.dart';
 import '../radio/serial_devices.dart';
 import 'connection_settings.dart';
 import 'identity_dialogs.dart';
@@ -18,6 +19,7 @@ class PttPanel extends StatefulWidget {
     required this.onAlwaysAccept,
     required this.store,
     this.serial,
+    this.bluetooth,
     super.key,
   });
 
@@ -26,6 +28,9 @@ class PttPanel extends StatefulWidget {
 
   /// USB radios, or null where there are none to offer.
   final SerialDevices? serial;
+
+  /// Paired Bluetooth radios, or null where there are none to offer.
+  final SerialDevices? bluetooth;
   final PttSession session;
   final ValueChanged<String> onPeer;
 
@@ -47,8 +52,11 @@ class _PttPanelState extends State<PttPanel> {
   ConnectionKind _kind = ConnectionKind.server;
   List<SerialDevice> _devices = [];
   SerialDevice? _device;
-  // The name of the device used last, to choose it again.
-  String _remembered = '';
+  // The name of the device chosen last for each kind, to choose it again.
+  final _chosen = <ConnectionKind, String>{};
+  bool _listing = false;
+  // Why the devices could not be listed.
+  String? _listProblem;
   String? _problem;
   // Set once the user has chosen or typed, so that nothing overwrites it.
   bool _touched = false;
@@ -75,10 +83,11 @@ class _PttPanelState extends State<PttPanel> {
         _host.text.isEmpty &&
         _radio.frequency.text.isEmpty) {
       setState(() {
-        if (widget.serial != null) _kind = saved.kind;
+        if (_source(saved.kind) != null) _kind = saved.kind;
         _host.text = saved.host;
         _port.text = saved.port;
-        _remembered = saved.device;
+        _chosen[ConnectionKind.usbRadio] = saved.device;
+        _chosen[ConnectionKind.bluetoothRadio] = saved.bluetoothDevice;
         _radio.frequency.text = saved.frequency;
         _radio.bandwidth.text = saved.bandwidth;
         _radio.spreadingFactor.text = saved.spreadingFactor;
@@ -88,21 +97,39 @@ class _PttPanelState extends State<PttPanel> {
         _radio.airtimeLong.text = saved.airtimeLong;
       });
     }
-    if (_kind == ConnectionKind.usbRadio) await _look();
+    if (_kind != ConnectionKind.server) await _look();
   }
 
-  /// Lists the USB devices, choosing the remembered one if it is there.
+  SerialDevices? _source(ConnectionKind kind) => switch (kind) {
+    ConnectionKind.server => null,
+    ConnectionKind.usbRadio => widget.serial,
+    ConnectionKind.bluetoothRadio => widget.bluetooth,
+  };
+
+  /// Lists the devices of the chosen kind, choosing the remembered one if it
+  /// is there.
   Future<void> _look() async {
-    List<SerialDevice> devices;
-    try {
-      devices = await widget.serial!.list();
-    } catch (_) {
-      devices = [];
-    }
-    if (!mounted) return;
+    final kind = _kind;
     setState(() {
+      _listing = true;
+      _listProblem = null;
+    });
+    var devices = <SerialDevice>[];
+    String? problem;
+    try {
+      devices = await _source(kind)!.list();
+    } on ConnectionException catch (error) {
+      problem = error.message;
+    } catch (_) {
+      // Shown as no devices.
+    }
+    // The list of another kind than the one now chosen is of no use.
+    if (!mounted || kind != _kind) return;
+    setState(() {
+      _listing = false;
+      _listProblem = problem;
       _devices = devices;
-      final wanted = _device?.name ?? _remembered;
+      final wanted = _device?.name ?? _chosen[kind];
       // The same device if it is still there, as two can share a name.
       _device = devices.contains(_device)
           ? _device
@@ -115,8 +142,12 @@ class _PttPanelState extends State<PttPanel> {
       _touched = true;
       _kind = kind;
       _problem = null;
+      _devices = [];
+      _device = null;
+      _listing = false;
+      _listProblem = null;
     });
-    if (kind == ConnectionKind.usbRadio) unawaited(_look());
+    if (kind != ConnectionKind.server) unawaited(_look());
   }
 
   Future<void> _save() => widget.store.write(
@@ -124,7 +155,8 @@ class _PttPanelState extends State<PttPanel> {
       kind: _kind,
       host: _host.text,
       port: _port.text,
-      device: _device?.name ?? _remembered,
+      device: _chosen[ConnectionKind.usbRadio] ?? '',
+      bluetoothDevice: _chosen[ConnectionKind.bluetoothRadio] ?? '',
       frequency: _radio.frequency.text,
       bandwidth: _radio.bandwidth.text,
       spreadingFactor: _radio.spreadingFactor.text,
@@ -145,17 +177,29 @@ class _PttPanelState extends State<PttPanel> {
     if (!_form.currentState!.validate()) return;
     final settings = _radio.read();
     final device = _device;
+    final bluetooth = _kind == ConnectionKind.bluetoothRadio;
     final problem = settings == null
         ? 'Check the radio settings.'
-        : settings.problem ?? (device == null ? 'Choose a USB device.' : null);
+        : settings.problem ??
+              (device != null
+                  ? null
+                  : bluetooth
+                  ? 'Choose a Bluetooth radio.'
+                  : 'Choose a USB device.');
     setState(() => _problem = problem);
     if (problem != null) return;
     FocusScope.of(context).unfocus();
+    _chosen[_kind] = device!.name;
     unawaited(_save());
-    final serial = widget.serial!;
+    final devices = _source(_kind)!;
     unawaited(
       widget.session.open(
-        radioConnection(() => openChosen(serial, device!), settings!),
+        radioConnection(
+          () => openChosen(devices, device),
+          settings!,
+          // A board on USB may restart when its port is opened.
+          settle: bluetooth ? Duration.zero : const Duration(seconds: 2),
+        ),
       ),
     );
   }
@@ -193,7 +237,7 @@ class _PttPanelState extends State<PttPanel> {
     ),
   ];
 
-  List<Widget> _usbRadio(bool disconnected) => [
+  List<Widget> _radioChoice(bool disconnected) => [
     for (final device in _devices)
       ListTile(
         dense: true,
@@ -209,10 +253,21 @@ class _PttPanelState extends State<PttPanel> {
         onTap: () => setState(() {
           _touched = true;
           _device = device;
+          _chosen[_kind] = device.name;
           _problem = null;
         }),
       ),
-    if (_devices.isEmpty) const Text('No USB device found.'),
+    if (_listProblem case final problem?)
+      Text(
+        problem,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      )
+    else if (_devices.isEmpty && !_listing)
+      Text(
+        _kind == ConnectionKind.bluetoothRadio
+            ? "No paired RNode found. Pair it in the phone's Bluetooth settings."
+            : 'No USB device found.',
+      ),
     if (disconnected)
       TextButton(
         onPressed: () => unawaited(_look()),
@@ -235,23 +290,29 @@ class _PttPanelState extends State<PttPanel> {
     final disconnected = session.state == PttState.disconnected;
     // While connected, what is in use rather than what is selected.
     final radio = disconnected
-        ? _kind == ConnectionKind.usbRadio
+        ? _kind != ConnectionKind.server
         : session.overRadio;
     final target = radio ? 'radio' : 'server';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.serial != null) ...[
+        if (widget.serial != null || widget.bluetooth != null) ...[
           SegmentedButton<ConnectionKind>(
-            segments: const [
-              ButtonSegment(
+            segments: [
+              const ButtonSegment(
                 value: ConnectionKind.server,
                 label: Text('Server'),
               ),
-              ButtonSegment(
-                value: ConnectionKind.usbRadio,
-                label: Text('USB radio'),
-              ),
+              if (widget.serial != null)
+                const ButtonSegment(
+                  value: ConnectionKind.usbRadio,
+                  label: Text('USB radio'),
+                ),
+              if (widget.bluetooth != null)
+                const ButtonSegment(
+                  value: ConnectionKind.bluetoothRadio,
+                  label: Text('Bluetooth radio'),
+                ),
             ],
             selected: {_kind},
             showSelectedIcon: false,
@@ -264,7 +325,7 @@ class _PttPanelState extends State<PttPanel> {
         if (_kind == ConnectionKind.server)
           ..._server(disconnected)
         else
-          ..._usbRadio(disconnected),
+          ..._radioChoice(disconnected),
         const SizedBox(height: 8),
         OutlinedButton(
           onPressed: switch (session.state) {

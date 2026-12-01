@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
     private var audio: VoiceAudio? = null
     private var identity: IdentityStore? = null
     private var usb: UsbSerial? = null
+    private var ble: BleSerial? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,6 +23,7 @@ class MainActivity : FlutterActivity() {
         audio = VoiceAudio(this, flutterEngine.dartExecutor.binaryMessenger)
         identity = IdentityStore(this, flutterEngine.dartExecutor.binaryMessenger)
         usb = UsbSerial(this, flutterEngine.dartExecutor.binaryMessenger)
+        ble = BleSerial(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -31,6 +33,8 @@ class MainActivity : FlutterActivity() {
         identity = null
         usb?.dispose()
         usb = null
+        ble?.dispose()
+        ble = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -56,5 +60,6 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         audio?.onPermissionResult(requestCode, grantResults)
+        ble?.onPermissionResult(requestCode, grantResults)
     }
 }

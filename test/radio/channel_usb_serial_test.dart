@@ -10,7 +10,7 @@ void main() {
   const methods = MethodChannel('org.gregoire.rmobl/usb');
   const events = EventChannel('org.gregoire.rmobl/usb/data');
   const usb = ChannelUsbSerial();
-  const device = (id: 7, name: 'T-Echo');
+  const device = (id: '7', name: 'T-Echo');
   final calls = <MethodCall>[];
   String? failure;
   MockStreamHandlerEventSink? sink;
@@ -39,6 +39,10 @@ void main() {
   });
 
   int count(String method) => calls.where((c) => c.method == method).length;
+
+  test('names what is missing', () {
+    expect(usb.missing, 'The USB device is no longer attached');
+  });
 
   test('lists the devices', () async {
     expect(await usb.list(), [device]);

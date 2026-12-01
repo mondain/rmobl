@@ -6,6 +6,10 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <!-- For an RNode radio on USB. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+    <!-- For an RNode radio on Bluetooth LE that is already paired. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
     <application
         android:label="RMobl"
         android:name="${applicationName}"

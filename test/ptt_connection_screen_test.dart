@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rmobl/main.dart';
+import 'package:rmobl/network/packet_transport.dart';
+import 'package:rmobl/radio/serial_devices.dart';
 import 'package:rmobl/storage/app_storage.dart';
 
 import 'ptt_fakes.dart';
@@ -8,18 +12,31 @@ import 'ptt_fakes.dart';
 const warning =
     "At these settings, presence messages may use up the radio's airtime limit.";
 const noVoice = 'Talking is not available over radio yet.';
+const nonePaired =
+    "No paired RNode found. Pair it in the phone's Bluetooth settings.";
+const rnode = (id: 'CF:00:00:00:00:01', name: 'RNode 0001');
 
 void main() {
   late PttHarness harness;
   late FakeSerialDevices serial;
+  late FakeSerialDevices bluetooth;
   late Map<StorageEntry, String> saved;
 
   setUp(() => saved = {});
 
-  Future<void> open(WidgetTester tester, {bool withSerial = true}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    bool withSerial = true,
+    bool withBluetooth = true,
+    Size size = const Size(800, 3000),
+    SerialDevices? usb,
+  }) async {
     harness = PttHarness();
     serial = FakeSerialDevices();
-    tester.view.physicalSize = const Size(800, 3000);
+    bluetooth = FakeSerialDevices()
+      ..devices = [rnode]
+      ..missing = 'The radio is no longer paired';
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final storage = AppStorage(
@@ -33,7 +50,8 @@ void main() {
         createPtt: () => harness.session,
         contactsStore: MemoryContactsStore(),
         storage: storage,
-        serialDevices: withSerial ? serial : null,
+        serialDevices: withSerial ? usb ?? serial : null,
+        bluetoothDevices: withBluetooth ? bluetooth : null,
       ),
     );
     await tester.tap(find.text('Push to talk'));
@@ -179,7 +197,7 @@ void main() {
     await tap(tester, 'Refresh');
     expect(find.text('No USB device found.'), findsOneWidget);
 
-    serial.devices = [(id: 3, name: 'Heltec')];
+    serial.devices = [(id: '3', name: 'Heltec')];
     await tap(tester, 'Refresh');
 
     expect(find.text('Heltec'), findsOneWidget);
@@ -263,10 +281,10 @@ void main() {
     expect(find.text('The radio was disconnected.'), findsOneWidget);
 
     // Android gives a replugged device a new number.
-    serial.devices = [(id: 9, name: 'T-Echo'), (id: 2, name: 'XIAO')];
+    serial.devices = [(id: '9', name: 'T-Echo'), (id: '2', name: 'XIAO')];
     await connect(tester);
 
-    expect(serial.opened, (id: 9, name: 'T-Echo'));
+    expect(serial.opened, (id: '9', name: 'T-Echo'));
     expect(find.text(localHex), findsOneWidget);
     await disconnect(tester);
   });
@@ -281,4 +299,130 @@ void main() {
     expect(find.text('The USB device is no longer attached.'), findsOneWidget);
     expect(serial.opens, 0);
   });
+
+  testWidgets('offers a Bluetooth radio only where the platform has one', (
+    tester,
+  ) async {
+    await open(tester, withBluetooth: false);
+    expect(find.text('Bluetooth radio'), findsNothing);
+
+    await open(tester);
+    expect(find.text('Bluetooth radio'), findsOneWidget);
+  });
+
+  testWidgets('offers a Bluetooth radio without a USB one', (tester) async {
+    await open(tester, withSerial: false);
+
+    expect(find.text('Server'), findsOneWidget);
+    expect(find.text('USB radio'), findsNothing);
+    expect(find.text('Bluetooth radio'), findsOneWidget);
+  });
+
+  testWidgets('connects to the chosen Bluetooth radio', (tester) async {
+    await open(tester);
+    await tap(tester, 'Bluetooth radio');
+    await tap(tester, 'RNode 0001');
+    await fill(tester);
+    await connect(tester);
+
+    expect(bluetooth.opened, rnode);
+    expect(serial.opens, 0);
+    expect(find.text('Disconnect from radio'), findsOneWidget);
+    expect(find.text(localHex), findsOneWidget);
+    await disconnect(tester);
+    expect(bluetooth.radio.closed, isTrue);
+  });
+
+  testWidgets('says that no paired RNode was found', (tester) async {
+    await open(tester);
+    bluetooth.devices = [];
+    await tap(tester, 'Bluetooth radio');
+    await tester.pump();
+
+    expect(find.text(nonePaired), findsOneWidget);
+    expect(find.text('No USB device found.'), findsNothing);
+  });
+
+  testWidgets('says why the radios cannot be listed', (tester) async {
+    await open(tester);
+    bluetooth.listFailure = const ConnectionException('Bluetooth is off');
+    await tap(tester, 'Bluetooth radio');
+    await tester.pump();
+
+    expect(find.text('Bluetooth is off'), findsOneWidget);
+    expect(find.text(nonePaired), findsNothing);
+
+    bluetooth.listFailure = null;
+    await tap(tester, 'Refresh');
+    await tester.pump();
+
+    expect(find.text('Bluetooth is off'), findsNothing);
+    expect(find.text('RNode 0001'), findsOneWidget);
+  });
+
+  testWidgets('asks for a Bluetooth radio before connecting', (tester) async {
+    await open(tester);
+    await tap(tester, 'Bluetooth radio');
+    await fill(tester);
+    await tap(tester, 'Connect to radio');
+
+    expect(find.text('Choose a Bluetooth radio.'), findsOneWidget);
+    expect(bluetooth.opens, 0);
+  });
+
+  testWidgets('shows only the devices of the chosen kind', (tester) async {
+    final slow = SlowSerialDevices();
+    await open(tester, usb: slow);
+    await tap(tester, 'USB radio');
+    await tap(tester, 'Bluetooth radio');
+    await tester.pump();
+
+    slow.listing.complete([(id: '1', name: 'T-Echo')]);
+    await tester.pump();
+
+    expect(find.text('T-Echo'), findsNothing);
+    expect(find.text('RNode 0001'), findsOneWidget);
+  });
+
+  testWidgets('remembers the Bluetooth radio apart from the USB one', (
+    tester,
+  ) async {
+    await open(tester);
+    await prepare(tester);
+    await connect(tester);
+    await disconnect(tester);
+    await tap(tester, 'Bluetooth radio');
+    await tester.pump();
+    await tap(tester, 'RNode 0001');
+    await connect(tester);
+    await disconnect(tester);
+
+    await open(tester);
+
+    expect(textOf(tester, 'Frequency (MHz)'), '920');
+    expect(bluetooth.opens, 0);
+    await connect(tester);
+    expect(bluetooth.opened, rnode);
+    await disconnect(tester);
+    await tap(tester, 'USB radio');
+    await tester.pump();
+    await connect(tester);
+    expect(serial.opened, (id: '1', name: 'T-Echo'));
+    await disconnect(tester);
+  });
+
+  testWidgets('fits three choices on a narrow phone', (tester) async {
+    await open(tester, size: const Size(360, 800));
+
+    expect(find.text('Bluetooth radio'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+/// Devices whose list arrives only when the test says so.
+class SlowSerialDevices extends FakeSerialDevices {
+  final listing = Completer<List<SerialDevice>>();
+
+  @override
+  Future<List<SerialDevice>> list() => listing.future;
 }
