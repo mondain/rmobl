@@ -56,6 +56,9 @@ class RNodeTransport implements PacketTransport {
   Stream<Uint8List> get packets => _packets.stream;
 
   @override
+  int get waiting => _queue.length;
+
+  @override
   void send(Uint8List packet) {
     if (_lost || _closing != null) throw StateError('The radio is closed');
     _queue.add(packet);

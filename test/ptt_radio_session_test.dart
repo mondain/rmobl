@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rmobl/network/packet_transport.dart';
@@ -7,6 +8,7 @@ import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
 import 'package:rmobl/ptt/radio_connection.dart';
 import 'package:rmobl/radio/radio_settings.dart';
+import 'package:rmobl/radio/radio_voice.dart';
 import 'package:rmobl/radio/rnode_transport.dart';
 
 import 'ptt_fakes.dart';
@@ -36,17 +38,20 @@ void main() {
   });
   tearDown(() => session.dispose());
 
-  PttConnection radio({Future<PacketTransport> Function()? open}) =>
-      PttConnection(
-        open: () {
-          opens++;
-          return open?.call() ?? Future.value(transport);
-        },
-        bitrate: 12500,
-        timing: PttTiming.radio,
-        radio: true,
-        lostMessage: 'The radio was disconnected.',
-      );
+  PttConnection radio({
+    Future<PacketTransport> Function()? open,
+    VoicePlan? voice,
+  }) => PttConnection(
+    voice: voice,
+    open: () {
+      opens++;
+      return open?.call() ?? Future.value(transport);
+    },
+    bitrate: 12500,
+    timing: PttTiming.radio,
+    radio: true,
+    lostMessage: 'The radio was disconnected.',
+  );
 
   Future<void> connect() => session.open(radio());
 
@@ -137,7 +142,7 @@ void main() {
     await session.startTalking();
 
     expect(harness.audio.captures, 0);
-    expect(session.message, 'Talking is not available over radio yet.');
+    expect(session.message, 'Voice is not available at these settings.');
   });
 
   test('does not play audio that arrives over radio', () async {
@@ -153,7 +158,10 @@ void main() {
     await link();
 
     expect(session.linkedPeer, peerHex);
-    expect(session.message, 'Linked. Talking is not available over radio yet.');
+    expect(
+      session.message,
+      'Linked. Voice is not available at these settings.',
+    );
   });
 
   test('accepting a caller does not offer to talk either', () async {
@@ -162,7 +170,10 @@ void main() {
 
     session.accept(peerHex);
 
-    expect(session.message, 'Linked. Talking is not available over radio yet.');
+    expect(
+      session.message,
+      'Linked. Voice is not available at these settings.',
+    );
   });
 
   test('announces only while connected', () async {
@@ -332,5 +343,239 @@ void main() {
       isFalse,
     );
     expect(device.closed, isTrue);
+  });
+
+  group('voice', () {
+    // Three 20 ms Opus frames of 15 bytes to a packet.
+    const plan = (voice: RadioVoice.opus6, frames: 3);
+
+    Future<void> talking() async {
+      await session.open(radio(voice: plan));
+      transport.deliver(announceFrom(peer));
+      session.select(peerHex);
+      transport.deliver(linked(peer));
+      transport.deliver(payload([pttAccept]));
+    }
+
+    /// A packet of voice, one frame for each of [values].
+    Uint8List bundle(int press, int sequence, List<int> values) => payload([
+      pttBundle,
+      RadioVoice.opus6.id,
+      press,
+      sequence,
+      for (final value in values) ...[value, ...List.filled(14, 0)],
+    ]);
+
+    Uint8List end(int press) => payload([pttEnd, press]);
+
+    /// The voice packets and end markers sent: kind, press, then the sequence
+    /// and the first byte of each frame.
+    List<List<int>> sent() => [
+      for (final p in node.payloads)
+        if (p.first == pttBundle)
+          [p[0], p[2], p[3], for (var at = 4; at < p.length; at += 15) p[at]]
+        else if (p.first == pttEnd)
+          p,
+    ];
+
+    test('says it is ready to talk', () async {
+      await talking();
+
+      expect(session.message, 'Ready to talk');
+      expect(session.radioVoice, plan);
+    });
+
+    test('sends a packet when it is full', () async {
+      await talking();
+      await session.startTalking();
+
+      harness.audio
+        ..speak(1)
+        ..speak(2);
+      expect(sent(), isEmpty);
+      harness.audio.speak(3);
+
+      expect(sent(), [
+        [pttBundle, 1, 0, 1, 2, 3],
+      ]);
+      final packet = node.payloads.last;
+      expect(packet[1], RadioVoice.opus6.id);
+      expect(packet, hasLength(4 + 3 * 15));
+    });
+
+    test('sends what is left, then the end, on release', () async {
+      await talking();
+      await session.startTalking();
+      for (var i = 1; i <= 4; i++) {
+        harness.audio.speak(i);
+      }
+
+      session.stopTalking();
+
+      expect(sent(), [
+        [pttBundle, 1, 0, 1, 2, 3],
+        [pttBundle, 1, 1, 4],
+        [pttEnd, 1],
+      ]);
+      expect(harness.radioCodecs.single.closed, isTrue);
+    });
+
+    test('numbers each press', () async {
+      await talking();
+      await session.startTalking();
+      session.stopTalking();
+      await session.startTalking();
+      harness.audio.speak(9);
+
+      session.stopTalking();
+
+      expect(sent(), [
+        [pttEnd, 1],
+        [pttBundle, 2, 0, 9],
+        [pttEnd, 2],
+      ]);
+    });
+
+    test('records nothing before the peer accepts', () async {
+      await session.open(radio(voice: plan));
+      transport.deliver(announceFrom(peer));
+      session.select(peerHex);
+      transport.deliver(linked(peer));
+
+      await session.startTalking();
+
+      expect(harness.audio.captures, 0);
+    });
+
+    test('plays what arrives, and records nothing meanwhile', () async {
+      await talking();
+
+      transport.deliver(bundle(1, 0, [1, 2]));
+      await session.startTalking();
+
+      expect(session.receiving, isTrue);
+      expect(harness.audio.heard, [1, 2]);
+      expect(harness.audio.captures, 0);
+      transport.deliver(end(1));
+      expect(session.receiving, isFalse);
+      expect(harness.audio.finished, 1);
+      expect(harness.radioCodecs.single.closed, isTrue);
+    });
+
+    test('plays silence for a missing packet', () async {
+      await talking();
+      transport.deliver(bundle(1, 0, [1, 2]));
+
+      transport.deliver(bundle(1, 2, [5, 6]));
+
+      expect(harness.audio.heard, [1, 2, -1, -1, 5, 6]);
+    });
+
+    test('ignores a repeated or earlier packet', () async {
+      await talking();
+      transport.deliver(bundle(2, 1, [3]));
+
+      transport.deliver(bundle(2, 1, [3]));
+      transport.deliver(bundle(2, 0, [2]));
+      transport.deliver(bundle(1, 5, [1]));
+
+      expect(harness.audio.heard, [3]);
+    });
+
+    test('ignores a press that has ended', () async {
+      await talking();
+      transport.deliver(end(1));
+
+      transport.deliver(bundle(1, 0, [1]));
+
+      expect(session.receiving, isFalse);
+      expect(harness.audio.heard, isEmpty);
+    });
+
+    test('hears the next press after one has ended', () async {
+      await talking();
+      transport.deliver(bundle(255, 0, [1]));
+      transport.deliver(end(255));
+
+      transport.deliver(bundle(0, 0, [2]));
+
+      expect(harness.audio.heard, [1, 2]);
+    });
+
+    test('hears a new link that numbers its presses afresh', () async {
+      await talking();
+      transport.deliver(bundle(7, 0, [1]));
+      transport.deliver(end(7));
+      transport.deliver(unlinked);
+      session.select(peerHex);
+      transport.deliver(linked(peer));
+      transport.deliver(payload([pttAccept]));
+
+      transport.deliver(bundle(1, 0, [2]));
+
+      expect(harness.audio.heard, [1, 2]);
+    });
+
+    test('ignores an unknown mode or a broken packet', () async {
+      await talking();
+
+      transport.deliver(payload([pttBundle, 99, 1, 0, 1, 2]));
+      transport.deliver(payload([pttBundle, RadioVoice.opus6.id, 1, 0]));
+      transport.deliver(payload([pttBundle, RadioVoice.opus6.id, 1, 0, 1, 2]));
+      transport.deliver(payload([pttBundle]));
+
+      expect(session.receiving, isFalse);
+      expect(harness.audio.started, 0);
+    });
+
+    testWidgets('goes on with a press after a quiet spell', (tester) async {
+      await talking();
+      transport.deliver(bundle(1, 0, [1]));
+      // Two packets of 60 ms, and one second.
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(session.receiving, isTrue);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(session.receiving, isFalse);
+
+      transport.deliver(bundle(1, 1, [2]));
+
+      expect(harness.audio.heard, [1, 2]);
+      session.disconnect();
+      await tester.pump(const Duration(seconds: 11));
+    });
+
+    test('drops audio while the radio is not taking packets', () async {
+      await talking();
+      await session.startTalking();
+      transport.waiting = 2;
+      for (var i = 1; i <= 3; i++) {
+        harness.audio.speak(i);
+      }
+      expect(sent(), isEmpty);
+      expect(session.message, 'The radio cannot keep up.');
+
+      transport.waiting = 0;
+      for (var i = 4; i <= 6; i++) {
+        harness.audio.speak(i);
+      }
+      transport.waiting = 5;
+      session.stopTalking();
+
+      expect(sent(), [
+        [pttBundle, 1, 1, 4, 5, 6],
+        [pttEnd, 1],
+      ]);
+    });
+
+    test('lets go of the codecs when disconnected mid-press', () async {
+      await talking();
+      await session.startTalking();
+      harness.audio.speak(1);
+
+      session.disconnect();
+
+      expect(harness.audio.capturing, isFalse);
+      expect(harness.radioCodecs.single.closed, isTrue);
+    });
   });
 }

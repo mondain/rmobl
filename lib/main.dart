@@ -401,6 +401,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
           const SizedBox(height: 12),
           Text('Reticulum-C: ${describe(native.reticulum)}'),
           Text('libopus: ${describe(native.opus)}'),
+          if (native.codec2 case final codec2?)
+            Text('Codec2: ${describe(codec2)}'),
         ],
       ],
     );
@@ -452,7 +454,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     // Radio and device tests use the same hardware or network as a connection.
     final offline = ptt == null || ptt.state == PttState.disconnected;
     final status = ptt != null
-        ? ptt.talking
+        ? ptt.talking && !ptt.fallingBehind
               ? 'Talking'
               : ptt.receiving
               ? 'Receiving'
@@ -469,7 +471,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final canTalk = ptt == null
         ? _session.hasDestination
         : ptt.linkedPeer == _destination.text.trim().toLowerCase() &&
-              !ptt.overRadio &&
+              !(ptt.overRadio && ptt.radioVoice == null) &&
               !ptt.receiving;
 
     return Scaffold(

@@ -5,6 +5,7 @@
 rmobl_opus_encoder *rmobl_opus_encoder_create(rmobl_opus_profile profile) {
     int bitrate;
     int bandwidth;
+    int variable = 1;
     switch (profile) {
     case RMOBL_OPUS_WIDEBAND:
         bitrate = 16000;
@@ -13,6 +14,16 @@ rmobl_opus_encoder *rmobl_opus_encoder_create(rmobl_opus_profile profile) {
     case RMOBL_OPUS_NARROWBAND:
         bitrate = 12000;
         bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+        break;
+    case RMOBL_OPUS_RADIO_8K:
+        bitrate = 8000;
+        bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+        variable = 0;
+        break;
+    case RMOBL_OPUS_RADIO_6K:
+        bitrate = 6000;
+        bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+        variable = 0;
         break;
     default:
         return NULL;
@@ -25,7 +36,8 @@ rmobl_opus_encoder *rmobl_opus_encoder_create(rmobl_opus_profile profile) {
         return NULL;
     }
     if (opus_encoder_ctl(encoder, OPUS_SET_BITRATE(bitrate)) != OPUS_OK ||
-        opus_encoder_ctl(encoder, OPUS_SET_BANDWIDTH(bandwidth)) != OPUS_OK) {
+        opus_encoder_ctl(encoder, OPUS_SET_BANDWIDTH(bandwidth)) != OPUS_OK ||
+        opus_encoder_ctl(encoder, OPUS_SET_VBR(variable)) != OPUS_OK) {
         opus_encoder_destroy(encoder);
         return NULL;
     }

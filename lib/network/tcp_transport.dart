@@ -6,6 +6,10 @@ import 'packet_transport.dart';
 
 /// A client connection to a Reticulum TCPServerInterface.
 class TcpTransport implements PacketTransport {
+  // A socket takes what it is given.
+  @override
+  int get waiting => 0;
+
   TcpTransport._(this._socket, this._framing) {
     _socket.listen(
       _receive,

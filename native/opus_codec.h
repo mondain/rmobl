@@ -21,6 +21,9 @@ extern "C" {
 typedef enum rmobl_opus_profile {
     RMOBL_OPUS_WIDEBAND = 0,   /* 16 kb/s. */
     RMOBL_OPUS_NARROWBAND,     /* 12 kb/s. */
+    /* Narrowband at a constant rate, so that every frame is one size. */
+    RMOBL_OPUS_RADIO_8K,       /* 8 kb/s, 20 bytes a frame. */
+    RMOBL_OPUS_RADIO_6K,       /* 6 kb/s, 15 bytes a frame. */
 } rmobl_opus_profile;
 
 typedef struct OpusEncoder rmobl_opus_encoder;

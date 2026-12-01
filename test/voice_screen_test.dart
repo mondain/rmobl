@@ -31,13 +31,16 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      RmoblApp(nativeCheck: () async => (reticulum: true, opus: false)),
+      RmoblApp(
+        nativeCheck: () async => (reticulum: true, opus: false, codec2: true),
+      ),
     );
     await tester.tap(find.byTooltip('About RMobl'));
     await tester.pumpAndSettle();
 
     expect(find.text('Reticulum-C: working'), findsOneWidget);
     expect(find.text('libopus: failed'), findsOneWidget);
+    expect(find.text('Codec2: working'), findsOneWidget);
   });
 
   testWidgets('a valid destination can start and end a demo call', (

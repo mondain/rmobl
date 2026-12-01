@@ -62,7 +62,27 @@ static void test_profile(rmobl_opus_profile profile, int bandwidth) {
     rmobl_opus_encoder_free(encoder);
 }
 
+/* Radio bundles carry frames without lengths, so every frame is one size. */
+static void test_constant_size(rmobl_opus_profile profile, int bytes) {
+    rmobl_opus_encoder *encoder = rmobl_opus_encoder_create(profile);
+    int16_t input[RMOBL_OPUS_FRAME_SAMPLES];
+    uint8_t packet[256];
+    CHECK(encoder != NULL);
+    for (int frame = 0; frame < 50; ++frame) {
+        for (size_t i = 0; i < RMOBL_OPUS_FRAME_SAMPLES; ++i) {
+            /* quiet, loud and changing, so that a variable rate would show */
+            input[i] = frame % 10 < 3 ? 0 : (int16_t)((int)((i * (frame + 3)) % 97u) * 250 - 12000);
+        }
+        CHECK(rmobl_opus_encode(encoder, input, RMOBL_OPUS_FRAME_SAMPLES, packet,
+                                sizeof(packet)) == bytes);
+        CHECK(opus_packet_get_bandwidth(packet) == OPUS_BANDWIDTH_NARROWBAND);
+    }
+    rmobl_opus_encoder_free(encoder);
+}
+
 int main(void) {
+    test_constant_size(RMOBL_OPUS_RADIO_8K, 20);
+    test_constant_size(RMOBL_OPUS_RADIO_6K, 15);
     CHECK(rmobl_opus_encoder_create((rmobl_opus_profile)-1) == NULL);
     test_profile(RMOBL_OPUS_WIDEBAND, OPUS_BANDWIDTH_WIDEBAND);
     test_profile(RMOBL_OPUS_NARROWBAND, OPUS_BANDWIDTH_NARROWBAND);
