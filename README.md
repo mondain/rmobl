@@ -152,9 +152,9 @@ a moto g power (2026) with a XIAO nRF52840 Wio-SX1262, both boards in
 Reticulum-C's `rnode` mode, at 915 MHz, 500 kHz, spreading factor 8, coding rate
 4/5 and 1 dBm. The phones listed and linked each other, each noticed the other
 disconnecting, linked again after reconnecting, and a connection cancelled while
-it was being made did not stop the next one. Not tried: range, a long session,
-a radio switched off or out of reach, a peer that vanishes without saying so,
-and accepting a new caller over radio. **USB** has only been tested in
+it was being made did not stop the next one. A new caller was accepted from the
+prompt. Not tried: range, a long session, a radio switched off or out of reach,
+and a peer that vanishes without saying so. **USB** has only been tested in
 software.
 
 Each phone needs its own radio, in range of the other's. A stock RNode needs
