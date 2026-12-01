@@ -9,6 +9,7 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private var audio: VoiceAudio? = null
     private var identity: IdentityStore? = null
+    private var usb: UsbSerial? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -20,6 +21,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         audio = VoiceAudio(this, flutterEngine.dartExecutor.binaryMessenger)
         identity = IdentityStore(this, flutterEngine.dartExecutor.binaryMessenger)
+        usb = UsbSerial(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -27,6 +29,8 @@ class MainActivity : FlutterActivity() {
         audio = null
         identity?.dispose()
         identity = null
+        usb?.dispose()
+        usb = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

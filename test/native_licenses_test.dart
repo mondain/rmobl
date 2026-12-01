@@ -18,5 +18,6 @@ void main() {
     expect(texts['Reticulum-C'], contains('reticulum-c contributors'));
     expect(texts['Monocypher'], contains('Loup Vaillant'));
     expect(texts['libopus'], contains('Xiph.Org'));
+    expect(texts['usb-serial-for-android'], contains('Mike Wakerly'));
   });
 }

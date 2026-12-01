@@ -24,7 +24,13 @@ import 'voice_session.dart';
 
 void main() {
   registerNativeLicenses();
-  runApp(RmoblApp(radio: defaultRadioPlatform(), createPtt: defaultPtt()));
+  runApp(
+    RmoblApp(
+      radio: defaultRadioPlatform(),
+      createPtt: defaultPtt(),
+      serialDevices: defaultSerialDevices(),
+    ),
+  );
 }
 
 class RmoblApp extends StatefulWidget {
