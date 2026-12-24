@@ -68,7 +68,9 @@ class PushToTalk implements LinkFeature {
 
   @override
   bool? payload(Uint8List data) {
-    if (data[0] == pttAccept || data[0] == pttAsk) return null;
+    if (data[0] != pttAudio && data[0] != pttEnd && data[0] != pttBundle) {
+      return null;
+    }
     if (_link.stage != LinkStage.open) return false;
     return _link.via.radio ? _receivedBundle(data) : _received(data);
   }
@@ -77,7 +79,13 @@ class PushToTalk implements LinkFeature {
   void tick() {}
 
   @override
-  void disconnecting() => stopTalking();
+  void linked() {}
+
+  @override
+  void disconnecting() {
+    stopTalking();
+    _stopPlayback();
+  }
 
   @override
   void ended() {

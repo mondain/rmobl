@@ -9,6 +9,9 @@ abstract interface class LinkFeature {
   /// Every quarter second while connected.
   void tick();
 
+  /// The link to whoever is in the session's link peer has come up.
+  void linked();
+
   /// The user is disconnecting; the link can still be used.
   void disconnecting();
 

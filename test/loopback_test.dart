@@ -65,6 +65,9 @@ class FakeAudio implements VoiceAudio {
 
 /// Keeps only the first sample of each frame.
 class FakeCodec implements VoiceCodec {
+  @override
+  Int16List conceal() => Int16List(voiceFrameSamples);
+
   bool closed = false;
 
   @override

@@ -1,6 +1,8 @@
+import '../audio/call_device.dart';
 import '../audio/radio_codec.dart';
 import '../audio/voice_audio.dart';
 import '../audio/voice_codec.dart';
+import '../call/call_controller.dart';
 import '../link/link_session.dart';
 import '../radio/radio_voice.dart';
 import 'push_to_talk.dart';
@@ -20,7 +22,21 @@ class PttSession extends LinkSession {
     required VoiceAudio audio,
     required VoiceCodec Function() createCodec,
     required RadioCodec Function(RadioVoice) createRadioCodec,
+    CallDevice? callDevice,
   }) {
+    // Ahead of push-to-talk, to see a call's messages first.
+    if (callDevice == null) {
+      calls = null;
+    } else {
+      attach(
+        calls = CallController(
+          this,
+          audio: audio,
+          device: callDevice,
+          createCodec: createCodec,
+        ),
+      );
+    }
     attach(
       _talk = PushToTalk(
         this,
@@ -34,6 +50,9 @@ class PttSession extends LinkSession {
   static const maxPeers = LinkSession.maxPeers;
 
   late final PushToTalk _talk;
+
+  /// Null where the platform has no call audio.
+  late final CallController? calls;
 
   bool get talking => _talk.talking;
 

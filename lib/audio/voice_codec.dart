@@ -6,5 +6,8 @@ abstract interface class VoiceCodec {
 
   Int16List decode(Uint8List packet);
 
+  /// A stand-in for one frame that did not arrive.
+  Int16List conceal();
+
   void close();
 }

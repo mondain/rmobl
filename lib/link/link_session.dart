@@ -67,6 +67,8 @@ class LinkSession extends ChangeNotifier {
   LinkStage _stage = LinkStage.none;
   bool _calling = false;
   bool _preparing = false;
+  // Set while a feature other than push-to-talk has the link.
+  bool _claimed = false;
   final _approved = <String>{};
   Set<String> _trusted = {};
   final _declined = <String>{};
@@ -111,6 +113,32 @@ class LinkSession extends ChangeNotifier {
 
   void attach(LinkFeature feature) => _features.add(feature);
 
+  /// The link, or the one being made, is [owner]'s: there is no push-to-talk
+  /// prompt, talk or asking to be let in, and the others stop what they do.
+  void claimLink(LinkFeature owner) {
+    _claimed = true;
+    _answerTimer?.cancel();
+    for (final feature in _features) {
+      if (feature != owner) feature.disconnecting();
+    }
+  }
+
+  /// Takes the claimed link as usable, once its owner has accepted it.
+  void openClaimed() {
+    if (_claimed && _stage == LinkStage.ringing) _stage = LinkStage.open;
+  }
+
+  /// Ends the link, or the attempt at one. The peer is not called again until
+  /// it is chosen again.
+  void endLink() {
+    _target = null;
+    _calling = false;
+    _claimed = false;
+    run((node) => node.hangUp());
+    // So that its leaving later is not reported as news.
+    _lastLink = null;
+  }
+
   /// Whether the stamp that lets others hear this device is being searched for.
   bool get preparing => _preparing;
 
@@ -118,14 +146,16 @@ class LinkSession extends ChangeNotifier {
   String? get destination => _destination;
 
   /// The peer that can be talked with, if there is one.
-  String? get linkedPeer => _stage == LinkStage.open ? _link : null;
+  String? get linkedPeer =>
+      !_claimed && _stage == LinkStage.open ? _link : null;
 
   /// A caller that has not been accepted or declined yet.
-  String? get caller => _stage == LinkStage.ringing ? _link : null;
+  String? get caller => !_claimed && _stage == LinkStage.ringing ? _link : null;
 
   /// Whether there is a call, answered or not, that this side can end.
   bool get inCall =>
-      _calling || _stage == LinkStage.waiting || _stage == LinkStage.open;
+      !_claimed &&
+      (_calling || _stage == LinkStage.waiting || _stage == LinkStage.open);
 
   /// Announced peers, in the order first heard.
   List<String> get peers => List.unmodifiable(_peers);
@@ -357,7 +387,8 @@ class LinkSession extends ChangeNotifier {
       feature.tick();
     }
     final timing = _via.timing;
-    if (_stage == LinkStage.waiting &&
+    if (!_claimed &&
+        _stage == LinkStage.waiting &&
         _ticks % _ticksIn(timing.askAgain) == 0) {
       node.send(Uint8List.fromList([pttAsk]));
     }
@@ -462,6 +493,9 @@ class LinkSession extends ChangeNotifier {
         _stage = LinkStage.waiting;
         _calling = false;
         _message = 'Waiting for the peer to accept.';
+        for (final feature in _features) {
+          feature.linked();
+        }
         return true;
       case PttIncoming(:final destination):
         _incoming(node, hexString(destination));
@@ -497,9 +531,6 @@ class LinkSession extends ChangeNotifier {
   }
 
   void _unlinked() {
-    for (final feature in _features) {
-      feature.ended();
-    }
     _answerTimer?.cancel();
     _message = switch (_stage) {
       LinkStage.ringing => 'The caller hung up.',
@@ -515,6 +546,10 @@ class LinkSession extends ChangeNotifier {
     _link = null;
     _stage = LinkStage.none;
     _calling = false;
+    _claimed = false;
+    for (final feature in _features) {
+      feature.ended();
+    }
   }
 
   /// Returns true if what listeners see changed.
@@ -589,6 +624,7 @@ class LinkSession extends ChangeNotifier {
     for (final feature in _features) {
       feature.dropped();
     }
+    _claimed = false;
     final transport = _transport;
     _transport = null;
     final closing = transport?.close().then<void>(
