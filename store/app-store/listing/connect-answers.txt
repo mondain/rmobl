@@ -1,0 +1,42 @@
+Suggested answers for App Store Connect. Check each against the form as it is
+worded when you fill it in; the declarations are yours.
+
+APP INFORMATION
+Bundle ID: org.gregoire.rmobl
+Primary category: Social Networking
+Secondary category: Utilities
+Price: Free
+Copyright: (year and your name or company)
+
+URLS
+Privacy Policy URL: https://mondain.github.io/rmobl/privacy.html
+Marketing URL (optional): https://github.com/mondain/rmobl
+Support URL: https://github.com/mondain/rmobl/issues
+  Apple says this page should lead to actual contact information. An issue
+  tracker may not be enough; if review objects, add a contact address there or
+  use a page that has one.
+
+APP PRIVACY
+Data collection: "Data Not Collected". The developer runs no server and the app
+has no analytics or ads. Voice goes to the person the user calls, encrypted
+between the two devices, through a server or radio the user chooses.
+
+AGE RATING
+Answer the questionnaire as it stands: the app lets users talk to each other by
+voice. It has no published or browsable user content, web access, purchases or
+advertising.
+
+EXPORT COMPLIANCE: SETTLE BEFORE UPLOADING
+ios/Runner/Info.plist sets ITSAppUsesNonExemptEncryption to false. That is
+doubtful: RMobl encrypts with its own build of standard algorithms (X25519,
+Ed25519, AES, HKDF, SHA-256, in Reticulum-C), not only with Apple's. Apple's
+table for App Store Connect asks for a French encryption declaration for
+standard algorithms not provided by the operating system, if the app is sold in
+France. US export rules may also ask for a notification for open-source
+encryption software. Check Apple's page, or take advice, then either change the
+key and answer the questions, or leave France out of the availability.
+https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption
+
+REVIEW CONTACT
+Name, phone and email, in App Review Information. Paste review-notes.txt into
+Notes, after filling in a node the reviewer can reach from the internet.

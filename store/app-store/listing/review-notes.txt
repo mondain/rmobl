@@ -1,0 +1,14 @@
+RMobl is a voice app for Reticulum networks. There are no accounts, so there is no demo login. It talks to another copy of RMobl through a Reticulum node, so testing needs two devices and a node.
+
+Node for review: HOST_GOES_HERE, port PORT_GOES_HERE
+
+To test a call:
+1. Install on two devices. On each, enter the host and port above and tap "Connect to server". The first connection can take up to a minute while the device prepares to be discoverable.
+2. Allow local network access if asked.
+3. On one device, keep "Call" selected, tap the other device in the list and tap "Start call".
+4. The other device rings. Tap "Answer" and allow the microphone. Both can talk at once.
+5. "Hang up" ends the call.
+
+To test push-to-talk: select "Push to talk" on both, tap the other device in the list, tap "Accept" on that device, then hold "Hold to talk".
+
+Calls and audio work only while the app is in the foreground; there is no background mode. The Bluetooth permission is used only for an optional RNode LoRa radio, which is not needed for review. Callers are not heard until accepted, and "Decline" refuses one. The app does not place telephone calls or reach emergency services.

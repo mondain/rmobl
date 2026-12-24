@@ -34,18 +34,20 @@ tool/store_screenshots.sh device        # the connected iPhone
 The device run keeps the app installed (`--no-uninstall`), so iOS keeps the
 developer trust, and it only stages screens in memory.
 
-## App Store Connect listing
+## Listing text
 
-- [ ] App name, at most 30 characters, and subtitle, at most 30
-- [ ] Description, and promotional text (optional, editable without a review)
-- [ ] Keywords, at most 100 characters in total
-- [ ] What's New, for each version
-- [ ] Primary category, and a secondary one if wanted
-- [ ] Support URL (required)
-- [ ] Privacy Policy URL (required):
-  `https://mondain.github.io/rmobl/privacy.html`, from `web/privacy.html`. It
-  works once a release containing that page has been deployed
-- [ ] Marketing URL (optional) and copyright line
+| File in `listing/` | App Store Connect field | Limit |
+| --- | --- | --- |
+| `name.txt` | Name | 30 characters |
+| `subtitle.txt` | Subtitle | 30 characters |
+| `promotional-text.txt` | Promotional Text | 170 characters |
+| `description.txt` | Description | 4000 characters |
+| `keywords.txt` | Keywords | 100 bytes |
+| `whats-new.txt` | What's New (not asked for the first version) | 4000 characters |
+| `review-notes.txt` | App Review Information, Notes | 4000 bytes |
+| `connect-answers.txt` | Categories, URLs, privacy, age rating, export | |
+
+- [ ] Enter the text above, the URLs and the copyright line
 - [ ] Age rating questionnaire
 - [ ] Price and availability
 
@@ -58,9 +60,9 @@ developer trust, and it only stages screens in memory.
 - [ ] Permissions, in `ios/Runner/Info.plist`, each with a usage description:
   microphone, Bluetooth, local network. Make sure the descriptions are accurate
   for the reviewer
-- [ ] Export compliance: `ITSAppUsesNonExemptEncryption` is set to `false`. The
-  app uses encryption in Reticulum links, so confirm that this answer is right
-  for it before submitting
+- [ ] Export compliance: `ITSAppUsesNonExemptEncryption` is set to `false`,
+  which is doubtful for this app. See `listing/connect-answers.txt` and settle
+  it before uploading
 
 ## Build and signing
 
