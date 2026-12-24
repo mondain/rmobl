@@ -2,9 +2,8 @@
 
 A voice app for [Reticulum](https://github.com/markqvist/Reticulum), built
 with [Flutter](https://github.com/flutter/flutter). It has live push-to-talk
-and two-way calls between RMobl installs through a Reticulum node on TCP.
-Push-to-talk has been tried between Android and iOS devices; calls have not
-yet been tried on devices.
+and two-way calls between RMobl installs through a Reticulum node on TCP, both
+tried between Android and iOS devices.
 
 It is early software, and RMobl does not yet talk to Sideband or LXST.
 
@@ -17,7 +16,7 @@ one short indoor test.
 | Feature | Android | Web | iOS |
 | --- | --- | --- | --- |
 | Push-to-talk with live audio | Yes | Simulated | Yes |
-| Two-way calls through a server | Built, not yet tried | Simulated | Built, not yet tried |
+| Two-way calls through a server | Tried briefly | Simulated | Tried briefly |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
 | Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly |
