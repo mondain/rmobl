@@ -1,0 +1,321 @@
+Voice Calls Implementation Plan
+
+For agentic workers: REQUIRED SUB-SKILL: use superpowers:subagent-driven-development
+(recommended) or superpowers:executing-plans to implement this task by task.
+
+Goal: Call carries a two-way voice call between two RMobl devices through a
+Reticulum node.
+
+Architecture: the connection, peers and link move out of PttSession into
+LinkSession. Push-to-talk and calls are LinkFeatures on it. PttSession stays the
+object the screen uses and keeps its present API.
+
+Tech stack: Flutter 3.47.0, Dart, Kotlin, Swift, libopus through lib/native.
+
+Spec: docs/superpowers/specs/2026-12-24-voice-call-design.md
+
+
+GLOBAL CONSTRAINTS
+
+- No native protocol change: the rmobl.ptt destination and link are used.
+- Opus 16 kHz mono, 20 ms frames, 16 kb/s.
+- Payload bytes: 6 offer, 7 answer, 8 decline, 9 audio (16-bit big-endian
+  sequence, one Opus frame), 10 ringing, 11 still in the call.
+- Unanswered: 30 s. Old-peer check: 10 s after accept with no ringing or answer.
+  Silence in a call: 10 s. Still-there: every 2 s while sending no audio.
+  Offer repeated every 2 s.
+- Jitter buffer holds about 60 ms (3 frames) and never more than 200 ms (10).
+- A call always rings, whatever the contact's auto-accept says. Decline covers
+  that call only.
+- Server connection only. Android minSdk as Flutter's, iOS 15.
+- No new packages. No emoji and no co-author tagline in commits.
+- ios/Runner.xcodeproj must not gain DEAD_CODE_STRIPPING = YES.
+
+
+REVIEW FOCUS (each has its test in the task named)
+
+1. Both people press Start call at once: both end idle with "No answer." or one
+   connects; neither is left ringing, and a retry works. (Task 3)
+2. Answer pressed just after the caller cancelled: nothing starts, the
+   microphone stays off. (Task 3)
+3. Microphone permission refused on Answer or Start call: no call, a message
+   says why, the other side is not left in a silent call. (Task 3)
+4. Audio sequence numbers wrap from 65535 to 0: playback carries on. (Task 4)
+5. Empty or short call payloads (type byte only, audio with no frame) are
+   ignored without ending the call. (Task 2)
+
+
+TASK 1: Take the core out of PttSession
+
+Files:
+- Create lib/link/link_session.dart, lib/link/link_feature.dart,
+  lib/ptt/push_to_talk.dart
+- Modify lib/ptt/ptt_session.dart
+- Test: the existing test/ files, unchanged
+
+Interfaces produced:
+
+  abstract interface class LinkFeature {
+    bool payload(Uint8List data);   // true: this feature's, stop here
+    void tick();                    // every 250 ms while connected
+    void ended();                   // the link or the connection ended
+  }
+
+  enum LinkStage { none, waiting, ringing, refused, departed, open }
+
+  class LinkSession extends ChangeNotifier {
+    void attach(LinkFeature feature);
+    LinkStage get stage;
+    String? get linkPeer;               // whoever is at the other end
+    PttState get state;
+    bool get overRadio;
+    int get waitingPackets;             // PacketTransport.waiting
+    set message(String value);
+    void run(void Function(PttNode node) action);   // was _use
+    bool send(Uint8List payload);
+    void notify();
+  }
+
+  class PttSession extends LinkSession   // same constructor and public members
+  class PushToTalk implements LinkFeature
+
+LinkSession gets: connect, open, disconnect, announce, identity, stamp, peers,
+presence, select, accept, decline, hangUp, trust, preparing. PushToTalk gets:
+capture, playback, bundles, types 1, 2 and 5. Types 3 and 4 stay in LinkSession.
+Features see a payload before the "stage is open" gate.
+
+- [ ] Run flutter test; note the count (305).
+- [ ] Move the code. Change no behaviour and edit no test.
+- [ ] flutter analyze: no issues. flutter test: same count, all pass.
+- [ ] git commit -m "Separate the link core from push-to-talk"
+
+
+TASK 2: Call signaling
+
+Files:
+- Create lib/call/call_signaling.dart
+- Test test/call_signaling_test.dart
+
+Interfaces produced:
+
+  sealed class CallMessage
+  CallOffer, CallRinging, CallAnswer, CallDecline, CallStillThere (no fields)
+  CallAudioFrame(int sequence, Uint8List opus)
+  abstract interface class CallSignaling {
+    Uint8List encode(CallMessage message);
+    CallMessage? decode(Uint8List payload);   // null: not a call message
+  }
+  class RmoblCallSignaling implements CallSignaling
+
+- [ ] Test "uses the bytes of the design":
+      encode(CallOffer()) == [6]; Answer [7]; Decline [8];
+      CallAudioFrame(0x0102, [9,8]) == [9,1,2,9,8]; Ringing [10];
+      StillThere [11]
+- [ ] Test "round trips every message"
+- [ ] Test "ignores what is not a call message": decode of [], [1,5], [3], [99],
+      [9], [9,0], [9,0,1] (no frame) is null
+- [ ] flutter test test/call_signaling_test.dart: fails to compile
+- [ ] Implement; rerun: passes
+- [ ] git commit -m "Add call signaling"
+
+
+TASK 3: Call state
+
+Files:
+- Create lib/call/call_controller.dart, lib/audio/call_device.dart
+- Modify lib/ptt/ptt_session.dart, lib/link/link_session.dart,
+  lib/audio/voice_codec.dart, lib/audio/opus_voice_codec.dart,
+  test/ptt_fakes.dart, test/loopback_test.dart (the new conceal method)
+- Test test/call_test.dart
+
+Interfaces consumed: Tasks 1 and 2.
+
+Interfaces produced:
+
+  abstract interface class CallDevice {
+    Future<void> startCall();            // call mode, screen and proximity
+    Future<void> setSpeaker(bool on);
+    Future<void> endCall();
+    Future<void> ring();                 // incoming: ringtone and vibration
+    Future<void> ringBack();             // caller's tone
+    Future<void> stopRinging();
+  }
+
+  abstract interface class VoiceCodec { ...; Int16List conceal(); }
+      // Opus: decoder.decode(null)
+
+  enum CallState { idle, calling, ringingBack, ringingIn, active }
+
+  class CallController implements LinkFeature {
+    CallState get state;
+    String? get peer;
+    Duration get duration;               // of an active call
+    bool get muted;  set muted(bool);
+    bool get speaker;  set speaker(bool);
+    Future<void> start(String destination);
+    Future<void> answer();
+    void decline();
+    void hangUp();                       // also cancels
+  }
+
+  PttSession: CallController get calls; new optional constructor argument
+  CallDevice? callDevice (null: calls unavailable, tests of push-to-talk
+  unchanged). LinkSession: void claimLink() - the link is a call: no
+  push-to-talk prompt or answer timer, no pttAsk.
+
+Behaviour:
+- start: ask for the microphone first; then claimLink, select(destination), and
+  send an offer as soon as the link is up, again every 2 s. If already linked to
+  that destination, offer at once. Stop any push-to-talk transmission.
+- Offer received while idle: claimLink, state ringingIn, send ringing, ring().
+  A repeated offer gets ringing again, or answer once answered.
+- answer: ask for the microphone; if the caller is gone by then, do nothing.
+  Send answer, stopRinging, startCall, start capture and playback.
+- Ringing received: ringBack(). Answer received: the same start as above.
+- Every end (hang-up, decline, cancel, timeout, link lost, disconnect):
+  stopRinging, stop capture and playback, endCall, close the link, idle, and set
+  the session message.
+- Messages: "No answer.", "The call was declined.", "The call ended.",
+  "The other device does not support calls.", "Microphone permission denied."
+- A capture or playback failure (a phone call takes the audio) ends the call
+  with "The call ended: the audio was interrupted."
+- Audio is sent as CallAudioFrame with a sequence that wraps at 65536; muted
+  sends none, and still-there goes every 2 s instead. Received frames go to
+  playback through the decoder (Task 4 puts the jitter buffer in between).
+
+Tests drive two fakes: a FakeCallDevice recording calls by name, and the
+existing FakePttNode/FakeTransport, delivering payload([...]). Time moves with
+tester.pump(duration) or testWidgets' clock, as test/ptt_session_test.dart does.
+
+- [ ] Tests, each with its assertion:
+      "start sends an offer once linked" (payloads contain [6])
+      "an offer rings, even from an auto-accept contact" (state ringingIn,
+        device log has ring, capture off)
+      "answer starts audio both ways" (payloads contain [7]; capturing;
+        device log: stopRinging, startCall)
+      "caller hears ringback, then the call starts on answer"
+      "decline sends [8] and the next offer rings again"
+      "cancel before an answer closes the link"
+      "unanswered after 30 seconds ends on both sides"
+      "a lost offer is repeated"; "a repeated offer after answering gets [7]"
+      "10 seconds of silence ends the call"; "still-there keeps it up"
+      "muted sends [11] and no audio"
+      "accept with no ringing for 10 seconds: does not support calls"
+      "accept followed by ringing is not an old peer"
+      "a lost link ends the call and stops the microphone"
+      "losing the microphone ends the call and says why"
+      "both start at once: both end idle and can start again"
+      "answer after the caller left does nothing"
+      "no microphone permission: no offer" and "... on answer: sends [8]"
+- [ ] flutter test test/call_test.dart: fails
+- [ ] Implement; rerun until all pass; then the whole suite and analyze
+- [ ] git commit -m "Add call state and signaling handling"
+
+
+TASK 4: Jitter buffer
+
+Files:
+- Create lib/call/jitter_buffer.dart
+- Modify lib/call/call_controller.dart
+- Test test/jitter_buffer_test.dart, test/call_test.dart
+
+Interfaces produced:
+
+  class JitterBuffer {
+    JitterBuffer({int delay = 3, int limit = 10});
+    void add(int sequence, Uint8List packet);
+    // Called once per 20 ms. null: play nothing yet. packet null: conceal.
+    ({Uint8List? packet})? next();
+  }
+
+Sequence order is modulo 65536: b is ahead of a when (b - a) & 0xffff is in
+1..0x7fff. CallController drains it on a 20 ms Timer while active and uses
+codec.conceal() for a gap. After 10 concealed frames in a row it waits for
+delay frames again instead of concealing.
+
+- [ ] Tests: "holds three frames before playing"; "puts late arrivals in
+      order"; "conceals a missing frame"; "drops one older than already
+      played"; "drops duplicates"; "never holds more than ten, losing the
+      oldest"; "carries on across 65535 to 0"; "stops concealing when nothing
+      arrives"
+- [ ] Fail, implement, pass
+- [ ] git commit -m "Smooth call audio with a jitter buffer"
+
+
+TASK 5: Native call audio and ringing
+
+Files:
+- Modify lib/audio/voice_audio.dart (ChannelVoiceAudio also implements
+  CallDevice, same channel), lib/ptt/ptt_platform_io.dart,
+  android/app/src/main/kotlin/org/gregoire/rmobl/VoiceAudio.kt,
+  android/app/src/main/AndroidManifest.xml (VIBRATE, WAKE_LOCK,
+  MODIFY_AUDIO_SETTINGS), ios/Runner/VoiceAudio.swift
+- Test test/voice_audio_test.dart (create if absent)
+
+Channel methods: callStart, callSpeaker(bool), callEnd, ringStart,
+ringBackStart, ringStop.
+
+Android: MODE_IN_COMMUNICATION; playback in a call uses
+USAGE_VOICE_COMMUNICATION; earpiece by default, speaker by
+setCommunicationDevice (API 31+) or isSpeakerphoneOn; AcousticEchoCanceler on
+the record session where available; FLAG_KEEP_SCREEN_ON;
+PROXIMITY_SCREEN_OFF_WAKE_LOCK while on the earpiece; ringtone from
+RingtoneManager, vibration per ringer mode; ringback from ToneGenerator
+(TONE_SUP_RINGTONE). Leaving the app stops ringing and releases all of it.
+
+iOS: .playAndRecord/.voiceChat without defaultToSpeaker in a call;
+overrideOutputAudioPort for speaker; setVoiceProcessingEnabled on the input,
+capture and playback on one engine if voice processing needs it;
+isIdleTimerDisabled; isProximityMonitoringEnabled on the earpiece; ringtone and
+ringback are generated in code (no asset files); ringtone obeys the silent
+switch (ambient category) with vibration.
+
+Push-to-talk audio behaves as before.
+
+- [ ] Test "call methods reach the channel": mock the method channel, call each
+      CallDevice method, assert the method names and the speaker argument
+- [ ] Fail, implement Dart, pass
+- [ ] Implement Kotlin; flutter build apk --release succeeds
+- [ ] Implement Swift; on the Mac: tool/build_ios_native.sh and
+      flutter build ios --release succeed
+- [ ] By hand on the Moto: callStart/ringStart from Task 6's screen (defer the
+      listening check to Task 6)
+- [ ] git commit -m "Add call audio mode and ringing"
+
+
+TASK 6: Screen
+
+Files:
+- Create lib/call/call_panel.dart
+- Modify lib/main.dart, lib/ptt/ptt_panel.dart, README.md
+- Test test/call_screen_test.dart, test/ptt_screen_test.dart (mode switch no
+  longer disconnects)
+
+Interfaces consumed: PttSession.calls (Task 3).
+
+Behaviour:
+- Call and Push to talk share the connection controls, peer list and
+  destination box; switching keeps the connection; the switch is disabled in a
+  call.
+- In Call mode, choosing a peer or typing only fills the destination; nothing is
+  linked until Start call. Returning to push-to-talk mode behaves as now.
+- Call shows Start call; while calling, Cancel; in a call, name or destination,
+  mm:ss, Mute, Speaker, Hang up. Hold to talk is not shown.
+- Incoming: "Incoming call", name or destination, Answer and Decline, in either
+  mode. After Answer, an unsaved caller gets the existing save-contact prompt.
+- Over a radio: Start call disabled, "Calls need a server connection."
+- Web (no PttSession): the labelled demonstration stays.
+- About text and README say calls are live between RMobl devices, and what
+  version one leaves out.
+
+- [ ] Tests: "start call calls the typed destination"; "choosing a peer in Call
+      mode does not link"; "an incoming call shows Answer in push-to-talk mode";
+      "answer then offers to save a new caller"; "hang up returns to Start
+      call"; "switching mode keeps the connection"; "cannot switch mode in a
+      call"; "radio says calls need a server"
+- [ ] Fail, implement, pass; whole suite; flutter analyze
+- [ ] Release build to the Moto; Mac builds the branch onto the iPhone
+- [ ] By hand (the design's "done when"): call each way, answer, decline,
+      cancel, hang up from each side; both talk on speaker without obvious echo;
+      ringtone and ringback heard
+- [ ] git commit -m "Make Call place real calls"
