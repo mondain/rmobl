@@ -71,9 +71,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('offers a live connection only in push-to-talk mode', (
-    tester,
-  ) async {
+  testWidgets('offers a live connection in both modes', (tester) async {
     await open(tester);
     expect(find.text('Connect to server'), findsOneWidget);
     expect(find.text('Live push-to-talk over Reticulum'), findsOneWidget);
@@ -81,8 +79,8 @@ void main() {
     await tester.tap(find.text('Call'));
     await tester.pump();
 
-    expect(find.text('Connect to server'), findsNothing);
-    expect(find.text('Local preview · calls are simulated'), findsOneWidget);
+    expect(find.text('Connect to server'), findsOneWidget);
+    expect(find.text('Live calls over Reticulum'), findsOneWidget);
   });
 
   testWidgets('shows the local destination once connected', (tester) async {
@@ -606,13 +604,14 @@ void main() {
     expect(find.text('Connect to server'), findsOneWidget);
   });
 
-  testWidgets('leaving push-to-talk mode disconnects', (tester) async {
+  testWidgets('switching to Call keeps the connection', (tester) async {
     await open(tester);
     await connect(tester);
 
     await tester.tap(find.text('Call'));
     await tester.pump();
 
-    expect(harness.transport.closed, isTrue);
+    expect(harness.transport.closed, isFalse);
+    await disconnect(tester);
   });
 }

@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import 'call_device.dart';
+
 /// One 20 ms frame of mono 16 kHz audio.
 const voiceFrameSamples = 320;
 
@@ -31,7 +33,7 @@ abstract interface class VoiceAudio {
 }
 
 /// Talks to VoiceAudio.kt on Android and VoiceAudio.swift on iOS.
-class ChannelVoiceAudio implements VoiceAudio {
+class ChannelVoiceAudio implements VoiceAudio, CallDevice {
   const ChannelVoiceAudio();
 
   static const _methods = MethodChannel('org.gregoire.rmobl/audio');
@@ -72,6 +74,25 @@ class ChannelVoiceAudio implements VoiceAudio {
 
   @override
   Future<void> stopPlayback() => _methods.invokeMethod<void>('playbackStop');
+
+  @override
+  Future<void> startCall() => _methods.invokeMethod<void>('callStart');
+
+  @override
+  Future<void> setSpeaker(bool on) =>
+      _methods.invokeMethod<void>('callSpeaker', on);
+
+  @override
+  Future<void> endCall() => _methods.invokeMethod<void>('callEnd');
+
+  @override
+  Future<void> ring() => _methods.invokeMethod<void>('ringStart');
+
+  @override
+  Future<void> ringBack() => _methods.invokeMethod<void>('ringBackStart');
+
+  @override
+  Future<void> stopRinging() => _methods.invokeMethod<void>('ringStop');
 }
 
 /// Android's 16-bit PCM is little-endian on every supported ABI. These copy, so

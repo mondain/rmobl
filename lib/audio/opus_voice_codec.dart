@@ -17,6 +17,9 @@ class OpusVoiceCodec implements VoiceCodec {
   Int16List decode(Uint8List packet) => _decoder.decode(packet);
 
   @override
+  Int16List conceal() => _decoder.decode(null);
+
+  @override
   void close() {
     _encoder.close();
     _decoder.close();

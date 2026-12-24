@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:rmobl/audio/call_device.dart';
 import 'package:rmobl/audio/radio_codec.dart';
 import 'package:rmobl/audio/voice_audio.dart';
 import 'package:rmobl/audio/voice_codec.dart';
@@ -160,6 +161,7 @@ class FakeTransport implements PacketTransport {
 
 class StreamingAudio implements VoiceAudio {
   bool permitted = true;
+  bool grants = true;
   int captures = 0;
   bool capturing = false;
   int started = 0;
@@ -172,7 +174,7 @@ class StreamingAudio implements VoiceAudio {
   Future<bool> hasMicrophonePermission() async => permitted;
 
   @override
-  Future<bool> requestMicrophonePermission() async => permitted = true;
+  Future<bool> requestMicrophonePermission() async => permitted = grants;
 
   @override
   Stream<Int16List> capture() {
@@ -187,6 +189,9 @@ class StreamingAudio implements VoiceAudio {
     _microphone = controller;
     return controller.stream;
   }
+
+  /// As when a phone call takes the microphone.
+  void interrupt() => _microphone!.addError(StateError('interrupted'));
 
   void speak(int value) =>
       _microphone!.add(Int16List(voiceFrameSamples)..[0] = value);
@@ -218,6 +223,9 @@ class FirstSampleCodec implements VoiceCodec {
   @override
   Int16List decode(Uint8List packet) =>
       Int16List(voiceFrameSamples)..[0] = packet[0];
+
+  @override
+  Int16List conceal() => Int16List(voiceFrameSamples)..[0] = -1;
 
   @override
   void close() {}
@@ -286,7 +294,30 @@ class FakeIdentityFiles implements IdentityFiles {
       gzip.decoder.bind(compressed);
 }
 
+class FakeCallDevice implements CallDevice {
+  final log = <String>[];
+
+  @override
+  Future<void> startCall() async => log.add('startCall');
+
+  @override
+  Future<void> setSpeaker(bool on) async => log.add('speaker $on');
+
+  @override
+  Future<void> endCall() async => log.add('endCall');
+
+  @override
+  Future<void> ring() async => log.add('ring');
+
+  @override
+  Future<void> ringBack() async => log.add('ringBack');
+
+  @override
+  Future<void> stopRinging() async => log.add('stopRinging');
+}
+
 class PttHarness {
+  final device = FakeCallDevice();
   final files = FakeIdentityFiles();
   final node = FakePttNode();
   final identity = Uint8List.fromList(List.generate(64, (i) => i));
@@ -334,6 +365,7 @@ class PttHarness {
       return transport;
     },
     audio: audio,
+    callDevice: device,
     createCodec: FirstSampleCodec.new,
     createRadioCodec: (voice) {
       final codec = FakeRadioCodec(voice);

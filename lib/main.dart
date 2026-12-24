@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'call/call_controller.dart';
+import 'call/call_panel.dart';
 import 'contacts/contact.dart';
 import 'contacts/contacts_screen.dart';
 import 'contacts/contacts_store.dart';
@@ -173,8 +175,18 @@ class _VoiceScreenState extends State<VoiceScreen> {
   // Set while the destination is one a caller put there.
   String? _callerDestination;
 
-  /// Whether the push-to-talk controls carry real audio.
-  bool get _live => _ptt != null && _session.mode == VoiceMode.pushToTalk;
+  // Set when the destination was chosen in Call mode, where choosing does not
+  // link.
+  bool _chosenForCall = false;
+
+  /// Whether the controls of the present mode carry real audio.
+  bool get _live =>
+      _ptt != null &&
+      (_session.mode == VoiceMode.pushToTalk || _ptt!.calls != null);
+
+  CallController? get _calls => _live ? _ptt!.calls : null;
+
+  bool get _inCall => (_calls?.state ?? CallState.idle) != CallState.idle;
 
   @override
   void initState() {
@@ -215,6 +227,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
   /// Answers the caller at once, then offers to save one that is new.
   Future<void> _accept(String destination) async {
     _ptt?.accept(destination);
+    await _offerToSave(destination);
+  }
+
+  Future<void> _answer() async {
+    final calls = _calls;
+    final caller = calls?.peer;
+    if (calls == null || caller == null) return;
+    await calls.answer();
+    // Not for a call that could not be answered.
+    if (mounted && calls.state == CallState.active) await _offerToSave(caller);
+  }
+
+  Future<void> _offerToSave(String destination) async {
     try {
       final contacts = await widget.contactsStore.read();
       if (!mounted ||
@@ -290,7 +315,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
       _callerDestination = null;
     }
     setState(() {});
-    if (newlyConnected && _session.hasDestination) {
+    if (newlyConnected &&
+        _session.mode == VoiceMode.pushToTalk &&
+        _session.hasDestination) {
       ptt.select(_destination.text.trim());
     }
   }
@@ -303,7 +330,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
   void _chooseDestination(String value) {
     _callerDestination = null;
     setState(() => _session.setDestination(value));
-    if (_live && _session.hasDestination) _ptt!.select(value.trim());
+    if (_session.mode == VoiceMode.call) {
+      _chosenForCall = true;
+    } else if (_live && _session.hasDestination) {
+      _ptt!.select(value.trim());
+    }
   }
 
   @override
@@ -350,7 +381,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
               ),
       ),
     );
-    if (!mounted || contact == null || !_session.isIdle) return;
+    if (!mounted || contact == null || !_session.isIdle || _inCall) return;
     _destination.text = contact.destination;
     _chooseDestination(contact.destination);
   }
@@ -368,7 +399,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         ),
       ),
     );
-    if (!mounted || contact == null || !_session.isIdle) return;
+    if (!mounted || contact == null || !_session.isIdle || _inCall) return;
     _destination.text = contact.destination;
     _chooseDestination(contact.destination);
   }
@@ -419,8 +450,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         Text(
           widget.createPtt == null
               ? 'This preview simulates voice sessions on your device.'
-              : 'Calls are simulated. Push-to-talk sends live audio to '
-                    'another RMobl.',
+              : 'Calls and push-to-talk send live audio to another RMobl.',
         ),
         if (native != null) ...[
           const SizedBox(height: 12),
@@ -433,8 +463,26 @@ class _VoiceScreenState extends State<VoiceScreen> {
     );
   }
 
+  void _selectMode(VoiceMode mode) {
+    setState(() => _session.selectMode(mode));
+    if (!_live) {
+      _ptt?.disconnect();
+    } else if (mode == VoiceMode.pushToTalk && _chosenForCall) {
+      _chosenForCall = false;
+      final destination = _destination.text.trim();
+      if (_session.hasDestination &&
+          _ptt!.linkedPeer != destination.toLowerCase()) {
+        _ptt!.select(destination);
+      }
+    }
+  }
+
   void _startCall() {
     FocusScope.of(context).unfocus();
+    if (_calls case final calls?) {
+      unawaited(calls.start(_destination.text.trim()));
+      return;
+    }
     setState(_session.start);
   }
 
@@ -475,7 +523,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final isCall = mode == VoiceMode.call;
     final ptt = _live ? _ptt : null;
     final talking = ptt?.talking ?? false;
-    final idle = _session.isIdle && !talking;
+    final calls = _calls;
+    final inCall = _inCall;
+    final idle = _session.isIdle && !talking && !inCall;
     // Radio and device tests use the same hardware or network as a connection.
     final offline = ptt == null || ptt.state == PttState.disconnected;
     final status = ptt != null
@@ -483,6 +533,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
               ? 'Talking'
               : ptt.receiving
               ? 'Receiving'
+              : isCall && ptt.overRadio && ptt.state == PttState.connected
+              ? 'Calls need a server connection.'
               : ptt.message.isEmpty
               ? 'Not connected'
               : ptt.message
@@ -499,7 +551,34 @@ class _VoiceScreenState extends State<VoiceScreen> {
               !(ptt.overRadio && ptt.radioVoice == null) &&
               !ptt.receiving;
 
+    // In a call this stays at the bottom of the screen, wherever it is scrolled.
+    final callPanel = calls == null
+        ? null
+        : CallPanel(
+            calls: calls,
+            name: _names[calls.peer] ?? calls.peer,
+            onStart:
+                ptt!.state == PttState.connected &&
+                    !ptt.overRadio &&
+                    _session.hasDestination &&
+                    ptt.destination != _destination.text.trim().toLowerCase()
+                ? _startCall
+                : null,
+            onAnswer: () => unawaited(_answer()),
+          );
+
     return Scaffold(
+      bottomNavigationBar: inCall
+          ? Material(
+              elevation: 3,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: callPanel,
+                ),
+              ),
+            )
+          : null,
       appBar: AppBar(
         title: const Text('RMobl'),
         actions: [
@@ -559,6 +638,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   Text(
                     ptt == null
                         ? 'Local preview · calls are simulated'
+                        : isCall
+                        ? 'Live calls over Reticulum'
                         : 'Live push-to-talk over Reticulum',
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
@@ -574,12 +655,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     selected: {mode},
                     showSelectedIcon: false,
                     onSelectionChanged: idle
-                        ? (selection) {
-                            setState(
-                              () => _session.selectMode(selection.single),
-                            );
-                            if (!_live) _ptt?.disconnect();
-                          }
+                        ? (selection) => _selectMode(selection.single)
                         : null,
                   ),
                   const SizedBox(height: 16),
@@ -632,7 +708,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (isCall)
+                  if (inCall)
+                    const SizedBox.shrink()
+                  else if (isCall && callPanel != null)
+                    callPanel
+                  else if (isCall)
                     FilledButton.icon(
                       onPressed: _session.isIdle
                           ? (_session.hasDestination ? _startCall : null)

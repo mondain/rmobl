@@ -4,6 +4,11 @@
     <!-- Asked for at runtime when the user first records. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <!-- For calls: routing to the speaker, vibrating, and turning the screen
+         off at the ear. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- For an RNode radio on USB. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <!-- For an RNode radio on Bluetooth LE that is already paired. -->

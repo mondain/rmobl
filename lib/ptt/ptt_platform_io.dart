@@ -37,6 +37,7 @@ PttSession Function()? createPtt() {
         NativePttNode(identity, bitrate: bitrate),
     connect: (host, port) => TcpTransport.connect(host, port, HdlcFraming()),
     audio: const ChannelVoiceAudio(),
+    callDevice: const ChannelVoiceAudio(),
     createCodec: OpusVoiceCodec.new,
     createRadioCodec: createRadioCodec,
   );
