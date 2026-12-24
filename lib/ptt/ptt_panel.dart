@@ -336,6 +336,11 @@ class _PttPanelState extends State<PttPanel> {
             _ => 'Disconnect from $target',
           }),
         ),
+        if (session.preparing)
+          const Text(
+            'Preparing to be discoverable. This takes a moment the first time.',
+            textAlign: TextAlign.center,
+          ),
         if (session.overRadio && session.state == PttState.connected) ...[
           if (session.radioVoice case final voice?) ...[
             Text(

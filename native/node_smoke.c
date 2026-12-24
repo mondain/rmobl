@@ -18,8 +18,14 @@ int main(void) {
 
     CHECK(rmobl_node_destination(own) == 0);
     CHECK(rmobl_node_announce(1700000000u, packet, sizeof(packet)) == 0);
+    uint8_t material[RMOBL_STAMP_MATERIAL_SIZE];
+    uint8_t stamp[RMOBL_STAMP_SIZE] = {0};
+    CHECK(rmobl_node_stamp_material(material) == 0);
 
     CHECK(rmobl_node_start() == 1);
+    /* A weak stamp is refused. */
+    CHECK(rmobl_node_stamp_material(material) == 1);
+    CHECK(rmobl_node_set_stamp(stamp) == 0);
     CHECK(rmobl_node_destination(own) == 1);
     const size_t size = rmobl_node_announce(1700000000u, packet, sizeof(packet));
     CHECK(size > 0 && size <= sizeof(packet));

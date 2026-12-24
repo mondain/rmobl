@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>RMobl uses Bluetooth to connect to the RNode radio you choose.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
@@ -30,6 +28,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>RMobl uses Bluetooth to connect to the RNode radio you choose.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>RMobl connects to the Reticulum node you enter, which may be on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>

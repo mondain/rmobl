@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
 import 'native_library.dart';
+import 'stamp.dart';
 
 // Dart bindings for native/node_bridge.h. Only import this where dart:ffi and
 // the packaged libraries are available.
@@ -23,6 +25,16 @@ class ReticulumNode {
             Int Function(Pointer<Uint8>),
             int Function(Pointer<Uint8>)
           >('rmobl_node_destination'),
+      _stampMaterial = library
+          .lookupFunction<
+            Int Function(Pointer<Uint8>),
+            int Function(Pointer<Uint8>)
+          >('rmobl_node_stamp_material'),
+      _setStamp = library
+          .lookupFunction<
+            Int Function(Pointer<Uint8>),
+            int Function(Pointer<Uint8>)
+          >('rmobl_node_set_stamp'),
       _announce = library
           .lookupFunction<
             Size Function(Uint32, Pointer<Uint8>, Size),
@@ -40,12 +52,32 @@ class ReticulumNode {
 
   final int Function() _start;
   final int Function(Pointer<Uint8>) _destination;
+  final int Function(Pointer<Uint8>) _stampMaterial;
+  final int Function(Pointer<Uint8>) _setStamp;
   final int Function(int, Pointer<Uint8>, int) _announce;
   final int Function(Pointer<Uint8>, int, Pointer<Uint8>) _readAnnounce;
 
-  /// Generates a new identity, replacing any earlier one.
+  /// Generates a new identity, replacing any earlier one. Announces carry a
+  /// network stamp once one has been found for it, some seconds later.
   void start() {
     if (_start() != 1) throw StateError('Could not create an identity');
+    // Without a stamp, announces still reach peers that do not require one.
+    unawaited(_findStamp().catchError((Object _) {}));
+  }
+
+  Future<void> _findStamp() async {
+    final material = using((arena) {
+      final output = arena<Uint8>(stampMaterialSize);
+      if (_stampMaterial(output) != 1) throw StateError('There is no identity');
+      return Uint8List.fromList(output.asTypedList(stampMaterialSize));
+    });
+    final stamp = await findStamp(material);
+    // Refused if the identity has been replaced since.
+    using((arena) {
+      final input = arena<Uint8>(stampSize);
+      input.asTypedList(stampSize).setAll(0, stamp);
+      _setStamp(input);
+    });
   }
 
   /// The local destination hash, or null before [start].

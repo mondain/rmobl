@@ -6,6 +6,7 @@ import 'package:ffi/ffi.dart';
 import '../ptt/ptt_identity.dart';
 import '../ptt/ptt_node.dart';
 import 'native_library.dart';
+import 'stamp.dart';
 
 // Dart bindings for native/ptt_bridge.h. Only import this where dart:ffi and
 // the packaged libraries are available.
@@ -48,6 +49,16 @@ final class _PttLibrary {
             Int Function(_Ptt, Pointer<Uint8>),
             int Function(_Ptt, Pointer<Uint8>)
           >('rmobl_ptt_destination'),
+      stampMaterial = library
+          .lookupFunction<
+            Int Function(_Ptt, Pointer<Uint8>),
+            int Function(_Ptt, Pointer<Uint8>)
+          >('rmobl_ptt_stamp_material'),
+      setStamp = library
+          .lookupFunction<
+            Int Function(_Ptt, Pointer<Uint8>),
+            int Function(_Ptt, Pointer<Uint8>)
+          >('rmobl_ptt_set_stamp'),
       announce = library.lookupFunction<_TimedNative, _Timed>(
         'rmobl_ptt_announce',
       ),
@@ -81,6 +92,8 @@ final class _PttLibrary {
   final void Function(_Ptt) free;
   final NativeFinalizer finalizer;
   final int Function(_Ptt, Pointer<Uint8>) destination;
+  final int Function(_Ptt, Pointer<Uint8>) stampMaterial;
+  final int Function(_Ptt, Pointer<Uint8>) setStamp;
   final _Timed announce;
   final _Tell tell;
   final _Address address;
@@ -159,6 +172,25 @@ final class NativePttNode implements PttNode, Finalizable {
     }
     return Uint8List.fromList(output.asTypedList(_destinationSize));
   });
+
+  @override
+  Uint8List get stampMaterial => using((arena) {
+    final output = arena<Uint8>(stampMaterialSize);
+    if (_library.stampMaterial(_open, output) != 1) {
+      throw StateError('There is no destination');
+    }
+    return Uint8List.fromList(output.asTypedList(stampMaterialSize));
+  });
+
+  @override
+  bool setStamp(Uint8List stamp) {
+    if (stamp.length != stampSize) return false;
+    return using((arena) {
+      final input = arena<Uint8>(stampSize);
+      input.asTypedList(stampSize).setAll(0, stamp);
+      return _library.setStamp(_open, input) == 1;
+    });
+  }
 
   @override
   void announce() {

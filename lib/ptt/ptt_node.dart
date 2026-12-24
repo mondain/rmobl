@@ -53,6 +53,13 @@ abstract interface class PttNode {
 
   void announce();
 
+  /// What a stamp for the local destination covers.
+  Uint8List get stampMaterial;
+
+  /// Announces carry [stamp] from now on. False if it is not this
+  /// destination's, or too weak.
+  bool setStamp(Uint8List stamp);
+
   /// Sends [destination] a message that this peer is here or leaving. Returns
   /// false while there is no path to it.
   bool tell(Uint8List destination, PttPresence presence);
