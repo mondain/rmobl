@@ -30,6 +30,7 @@ class CallPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = calls.state;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (state != CallState.idle && name != null) ...[

@@ -15,7 +15,9 @@ import '../test/ptt_fakes.dart';
 
 // Stages the app for the App Store screenshots with made-up peers, and waits
 // at each one for tool/store_screenshots.sh to take the picture. Not a test of
-// anything. Run it through that script, which passes SHOTS_DIR.
+// anything. Run it through that script. On a simulator the script passes
+// SHOTS_DIR and the test waits for each picture; on an iPhone, where the app
+// cannot reach that folder, it prints STORE_SHOT and waits a fixed time.
 const _dir = String.fromEnvironment('SHOTS_DIR');
 
 Uint8List _bytes(String hex) => Uint8List.fromList([
@@ -65,6 +67,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
+    if (_dir.isEmpty) {
+      // ignore: avoid_print
+      print('STORE_SHOT $name');
+      for (var i = 0; i < 100; i++) {
+        during?.call();
+        await tester.pump(const Duration(milliseconds: 100));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      return;
+    }
     File('$_dir/$name.req').writeAsStringSync('');
     final done = File('$_dir/$name.ok');
     for (var i = 0; i < 300 && !done.existsSync(); i++) {
@@ -91,6 +103,7 @@ void main() {
       createNode: (identity, bitrate) => node,
       connect: (host, port) async => transport,
       audio: StreamingAudio(),
+      callDevice: FakeCallDevice(),
       createCodec: FirstSampleCodec.new,
       createRadioCodec: FakeRadioCodec.new,
     );
@@ -114,8 +127,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Push to talk'));
-    await tester.pumpAndSettle();
     await shoot(tester, '01-connect');
 
     await tester.enterText(
@@ -131,20 +142,46 @@ void main() {
 
     await tester.tap(find.widgetWithText(ListTile, 'Alex'));
     await tester.pump();
+    await tester.tap(find.text('Start call'));
+    await tester.pump();
+    transport.deliver(linked(1));
+    transport.deliver(payload([10]));
+    await tester.pumpAndSettle();
+    await shoot(tester, '03-calling');
+
+    transport.deliver(payload([7]));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 3));
+      transport.deliver(payload([11]));
+    }
+    await tester.pump();
+    await shoot(
+      tester,
+      '04-in-call',
+      during: () => transport.deliver(payload([11])),
+    );
+    await tester.tap(find.text('Hang up'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Push to talk'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Alex'));
+    await tester.pump();
     transport.deliver(linked(1));
     transport.deliver(payload([3]));
     await tester.pumpAndSettle();
-    await shoot(tester, '03-linked');
+    await shoot(tester, '05-linked');
 
     await shoot(
       tester,
-      '04-receiving',
+      '06-receiving',
       during: () => transport.deliver(payload([1, 3])),
     );
 
     await tester.tap(find.byTooltip('Contacts'));
     await tester.pumpAndSettle();
-    await shoot(tester, '05-contacts');
+    await shoot(tester, '07-contacts');
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -153,7 +190,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
-    await shoot(tester, '06-dark');
+    await shoot(tester, '08-dark');
 
     await tester.tap(find.text('Disconnect from server'));
     await tester.pump();
