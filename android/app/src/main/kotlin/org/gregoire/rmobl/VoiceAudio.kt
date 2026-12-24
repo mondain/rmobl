@@ -8,6 +8,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.audiofx.AcousticEchoCanceler
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
@@ -37,6 +38,7 @@ class VoiceAudio(
 ) : MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
     private class Capture(val record: AudioRecord, val sink: EventChannel.EventSink) {
         @Volatile var running = true
+        var echo: AcousticEchoCanceler? = null
         lateinit var reader: Thread
     }
 
@@ -49,6 +51,7 @@ class VoiceAudio(
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val sound = CallSound(activity)
     private val methods = MethodChannel(messenger, "org.gregoire.rmobl/audio")
     private val frames = EventChannel(messenger, "org.gregoire.rmobl/audio/capture")
     private var foreground = false
@@ -70,6 +73,8 @@ class VoiceAudio(
         capture?.sink?.endOfStream()
         stopCapture()
         stopPlayback()
+        sound.stopRinging()
+        sound.endCall()
     }
 
     fun dispose() {
@@ -103,8 +108,19 @@ class VoiceAudio(
                 stopPlayback()
                 result.success(null)
             }
+            "callStart" -> done(result) { sound.startCall() }
+            "callSpeaker" -> done(result) { sound.setSpeaker(call.arguments == true) }
+            "callEnd" -> done(result) { sound.endCall() }
+            "ringStart" -> done(result) { if (foreground) sound.ring() }
+            "ringBackStart" -> done(result) { if (foreground) sound.ringBack() }
+            "ringStop" -> done(result) { sound.stopRinging() }
             else -> result.notImplemented()
         }
+    }
+
+    private inline fun done(result: MethodChannel.Result, action: () -> Unit) {
+        action()
+        result.success(null)
     }
 
     private fun requestPermission(result: MethodChannel.Result) {
@@ -137,6 +153,9 @@ class VoiceAudio(
             return
         }
         val started = Capture(record, events)
+        if (AcousticEchoCanceler.isAvailable()) {
+            started.echo = AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+        }
         capture = started
         started.reader = thread(name = "rmobl-capture") { read(started) }
     }
@@ -200,6 +219,7 @@ class VoiceAudio(
         // Stopping unblocks a pending read.
         runCatching { stopping.record.stop() }
         stopping.reader.join()
+        stopping.echo?.release()
         stopping.record.release()
     }
 
@@ -232,7 +252,15 @@ class VoiceAudio(
             track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setUsage(
+                            // Call audio follows the call's route and is cancelled
+                            // from what the microphone hears.
+                            if (sound.inCall) {
+                                AudioAttributes.USAGE_VOICE_COMMUNICATION
+                            } else {
+                                AudioAttributes.USAGE_MEDIA
+                            },
+                        )
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )

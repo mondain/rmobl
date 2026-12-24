@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 import Flutter
 import UIKit
 
@@ -13,15 +14,18 @@ private let frameSamples = 320
 /// on the main thread.
 final class VoiceAudio: NSObject, FlutterStreamHandler {
   private final class Capture {
-    let engine = AVAudioEngine()
+    let engine: AVAudioEngine
     let sink: FlutterEventSink
     var pending = [Int16]()
     var active = true
-    init(sink: @escaping FlutterEventSink) { self.sink = sink }
+    init(engine: AVAudioEngine, sink: @escaping FlutterEventSink) {
+      self.engine = engine
+      self.sink = sink
+    }
   }
 
   private final class Playback {
-    let engine = AVAudioEngine()
+    let engine: AVAudioEngine
     let player = AVAudioPlayerNode()
     let format = AVAudioFormat(
       commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
@@ -31,6 +35,7 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
     var finishRequested = false
     var timeout: DispatchWorkItem?
     var done = false
+    init(engine: AVAudioEngine) { self.engine = engine }
   }
 
   private let methods: FlutterMethodChannel
@@ -39,6 +44,12 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
   private var capture: Capture?
   private var playback: Playback?
   private var observers = [NSObjectProtocol]()
+  private let ringer = CallRinger()
+  private var inCall = false
+  private var speaker = false
+  /// Capture and playback share one engine in a call, so that voice processing
+  /// can cancel what is played from what the microphone hears.
+  private var callEngine: AVAudioEngine?
 
   init(messenger: FlutterBinaryMessenger) {
     methods = FlutterMethodChannel(name: "org.gregoire.rmobl/audio", binaryMessenger: messenger)
@@ -66,6 +77,14 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
         let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
         if raw == AVAudioSession.InterruptionType.began.rawValue { self?.interrupt() }
       })
+    // A change of route stops an engine.
+    observers.append(
+      center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) {
+        [weak self] note in
+        if let engine = note.object as? AVAudioEngine, engine === self?.callEngine {
+          self?.restartCall()
+        }
+      })
   }
 
   func dispose() {
@@ -81,6 +100,8 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
     if let sink = capture?.sink { sink(FlutterEndOfEventStream) }
     stopCapture()
     stopPlayback()
+    ringer.stop()
+    endCall()
   }
 
   /// A call or an alarm took the audio hardware.
@@ -88,6 +109,7 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
     if let sink = capture?.sink { sink(FlutterError(code: "microphone", message: "Audio was interrupted", details: nil)) }
     stopCapture()
     stopPlayback()
+    ringer.stop()
   }
 
   // MARK: Methods
@@ -109,6 +131,25 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
       finishPlayback(result)
     case "playbackStop":
       stopPlayback()
+      result(nil)
+    case "callStart":
+      startCall(result)
+    case "callSpeaker":
+      speaker = call.arguments as? Bool ?? false
+      if inCall { route() }
+      result(nil)
+    case "callEnd":
+      endCall()
+      result(nil)
+    case "ringStart":
+      if foreground { ringer.ring() }
+      result(nil)
+    case "ringBackStart":
+      if foreground { ringer.ringBack() }
+      result(nil)
+    case "ringStop":
+      ringer.stop()
+      deactivateSessionIfIdle()
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -149,10 +190,72 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
 
   private func activateSession() throws {
     let session = AVAudioSession.sharedInstance()
+    // A call starts on the earpiece.
     try session.setCategory(
-      .playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+      .playAndRecord, mode: .voiceChat,
+      options: inCall ? [.allowBluetooth] : [.defaultToSpeaker, .allowBluetooth])
     try session.setPreferredSampleRate(sampleRate)
     try session.setActive(true)
+    if inCall && speaker { try session.overrideOutputAudioPort(.speaker) }
+  }
+
+  // MARK: Calls
+
+  private func startCall(_ result: FlutterResult) {
+    endCall()
+    if !foreground {
+      result(FlutterError(code: "background", message: "The app is not in the foreground", details: nil))
+      return
+    }
+    inCall = true
+    let engine = AVAudioEngine()
+    do {
+      try activateSession()
+      // Only possible while the engine is stopped.
+      try engine.inputNode.setVoiceProcessingEnabled(true)
+      _ = engine.mainMixerNode
+    } catch {
+      endCall()
+      result(FlutterError(code: "microphone", message: "Could not start the call audio", details: nil))
+      return
+    }
+    callEngine = engine
+    route()
+    result(nil)
+  }
+
+  private func route() {
+    try? AVAudioSession.sharedInstance().overrideOutputAudioPort(speaker ? .speaker : .none)
+    UIDevice.current.isProximityMonitoringEnabled = !speaker
+  }
+
+  private func endCall() {
+    speaker = false
+    guard inCall else { return }
+    inCall = false
+    UIDevice.current.isProximityMonitoringEnabled = false
+    stopCapture()
+    stopPlayback()
+    callEngine?.stop()
+    callEngine = nil
+    deactivateSessionIfIdle()
+  }
+
+  private func restartCall() {
+    guard let engine = callEngine, !engine.isRunning else { return }
+    // The microphone's format may have changed with the route.
+    if let current = capture, current.engine === engine {
+      engine.inputNode.removeTap(onBus: 0)
+      if !tap(current) {
+        current.sink(FlutterError(code: "microphone", message: "Audio was interrupted", details: nil))
+        stopCapture()
+        return
+      }
+    }
+    try? engine.start()
+    if let current = playback, current.engine === engine, engine.isRunning {
+      current.player.play()
+    }
   }
 
   // MARK: Capture
@@ -167,26 +270,35 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
     if permission() != .granted {
       return FlutterError(code: "permission", message: "Microphone permission is not granted", details: nil)
     }
-    let started = Capture(sink: events)
+    var opened: Capture?
     do {
       try activateSession()
-      let input = started.engine.inputNode
-      let hardware = input.outputFormat(forBus: 0)
-      guard hardware.sampleRate > 0,
-        let target = AVAudioFormat(
-          commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
-        let converter = AVAudioConverter(from: hardware, to: target)
-      else { throw NSError(domain: "rmobl", code: 1) }
-      input.installTap(onBus: 0, bufferSize: 1024, format: hardware) { [weak self] buffer, _ in
-        self?.convert(buffer, with: converter, target: target, capture: started)
-      }
-      try started.engine.start()
+      let started = Capture(engine: callEngine ?? AVAudioEngine(), sink: events)
+      opened = started
+      guard tap(started) else { throw NSError(domain: "rmobl", code: 1) }
+      if !started.engine.isRunning { try started.engine.start() }
     } catch {
-      started.engine.inputNode.removeTap(onBus: 0)
+      opened?.engine.inputNode.removeTap(onBus: 0)
       return FlutterError(code: "microphone", message: "Could not start the microphone", details: nil)
     }
-    capture = started
+    capture = opened
     return nil
+  }
+
+  private func tap(_ target: Capture) -> Bool {
+    let input = target.engine.inputNode
+    let hardware = input.outputFormat(forBus: 0)
+    guard hardware.sampleRate > 0,
+      let format = AVAudioFormat(
+        commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
+      let converter = AVAudioConverter(from: hardware, to: format)
+    else { return false }
+    input.installTap(onBus: 0, bufferSize: 1024, format: hardware) {
+      [weak self, weak target] buffer, _ in
+      guard let target else { return }
+      self?.convert(buffer, with: converter, target: format, capture: target)
+    }
+    return true
   }
 
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
@@ -231,12 +343,12 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
     capture = nil
     stopping.active = false
     stopping.engine.inputNode.removeTap(onBus: 0)
-    stopping.engine.stop()
+    if stopping.engine !== callEngine { stopping.engine.stop() }
     deactivateSessionIfIdle()
   }
 
   private func deactivateSessionIfIdle() {
-    if capture == nil && playback == nil {
+    if capture == nil && playback == nil && !inCall && !ringer.isRinging {
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
   }
@@ -249,19 +361,21 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
       result(FlutterError(code: "background", message: "The app is not in the foreground", details: nil))
       return
     }
-    let started = Playback()
+    var opened: Playback?
     do {
       try activateSession()
+      let started = Playback(engine: callEngine ?? AVAudioEngine())
+      opened = started
       started.engine.attach(started.player)
       started.engine.connect(started.player, to: started.engine.mainMixerNode, format: started.format)
-      try started.engine.start()
+      if !started.engine.isRunning { try started.engine.start() }
       started.player.play()
     } catch {
-      started.engine.stop()
+      if let failed = opened { release(failed) }
       result(FlutterError(code: "speaker", message: "Could not start playback", details: nil))
       return
     }
-    playback = started
+    playback = opened
     result(nil)
   }
 
@@ -316,13 +430,98 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
     current.timeout?.cancel()
     if playback === current { playback = nil }
     current.player.stop()
-    current.engine.stop()
+    release(current)
     deactivateSessionIfIdle()
     current.finish?(played)
+  }
+
+  /// The call's engine outlives any one playback.
+  private func release(_ finished: Playback) {
+    if finished.engine === callEngine {
+      finished.engine.detach(finished.player)
+    } else {
+      finished.engine.stop()
+    }
   }
 
   private func stopPlayback() {
     guard let stopping = playback else { return }
     complete(stopping, played: false)
+  }
+}
+
+/// The ringtone and vibration of an incoming call, and the tone a caller hears.
+/// Both tones are made here, so there are no sound files.
+private final class CallRinger {
+  private var player: AVAudioPlayer?
+  private var buzz: Timer?
+
+  var isRinging: Bool { player != nil }
+
+  /// Follows the silent switch for sound, and the system's setting for
+  /// vibration.
+  func ring() {
+    stop()
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.soloAmbient)
+    try? session.setActive(true)
+    // Two short bursts, then quiet.
+    play(
+      tone([(880, 0.4), (0, 0.2), (880, 0.4), (0, 2.0)]))
+    AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+    buzz = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+      AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+    }
+  }
+
+  func ringBack() {
+    stop()
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
+    try? session.setActive(true)
+    play(tone([(440, 2.0), (0, 4.0)]))
+  }
+
+  func stop() {
+    buzz?.invalidate()
+    buzz = nil
+    player?.stop()
+    player = nil
+  }
+
+  private func play(_ data: Data) {
+    player = try? AVAudioPlayer(data: data)
+    player?.numberOfLoops = -1
+    player?.play()
+  }
+
+  /// A mono 16-bit WAV file of the parts, each a pitch in hertz and seconds.
+  private func tone(_ parts: [(Double, Double)]) -> Data {
+    var samples = Data()
+    for (pitch, seconds) in parts {
+      for i in 0..<Int(seconds * sampleRate) {
+        let value = Int16(sin(2 * .pi * pitch * Double(i) / sampleRate) * 9000)
+        withUnsafeBytes(of: value.littleEndian) { samples.append(contentsOf: $0) }
+      }
+    }
+    var data = Data()
+    func text(_ value: String) { data.append(contentsOf: value.utf8) }
+    func number<T: FixedWidthInteger>(_ value: T) {
+      withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+    }
+    text("RIFF")
+    number(UInt32(36 + samples.count))
+    text("WAVEfmt ")
+    number(UInt32(16))
+    number(UInt16(1))
+    number(UInt16(1))
+    number(UInt32(sampleRate))
+    number(UInt32(sampleRate) * 2)
+    number(UInt16(2))
+    number(UInt16(16))
+    text("data")
+    number(UInt32(samples.count))
+    data.append(samples)
+    return data
   }
 }
