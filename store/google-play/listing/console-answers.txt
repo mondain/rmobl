@@ -1,0 +1,42 @@
+Suggested answers for the Play Console forms. Check each against the form as it
+is worded when you fill it in; the declarations are yours.
+
+STORE SETTINGS
+App or game: App
+Category: Communication
+Tags: communication, voice, radio
+Contains ads: No
+Price: Free
+Contact email: (yours; it is shown publicly on the listing)
+Website: https://github.com/mondain/rmobl
+
+PRIVACY POLICY
+https://mondain.github.io/rmobl/privacy.html
+(Live once a release containing web/privacy.html has been deployed.)
+
+APP ACCESS
+All functionality is available without an account. Note for the reviewer: two
+devices and a Reticulum node are needed to hear audio; give them a node address
+they can reach, or a short video of a call.
+
+DATA SAFETY
+Does the app collect or share user data? The developer receives none: there is
+no developer server, analytics or ads. Voice is sent at the user's request to
+the person they call, encrypted end to end, which Google's form does not count
+as collection or sharing. On that basis: no data collected, no data shared.
+Deletion: there are no accounts.
+
+CONTENT RATING
+Category: communication. Users can talk to each other (voice). No user content
+is published or browsable, and no location is shared.
+
+TARGET AUDIENCE
+18 and over is the simplest choice for an app that connects strangers by voice.
+
+PERMISSIONS
+Microphone: push-to-talk and calls. Bluetooth and USB: an RNode radio the user
+chooses. Vibrate, wake lock, audio settings: ringing and calls.
+
+EXPORT COMPLIANCE
+The app uses encryption (Reticulum's). Answer the US export questions Play
+asks accordingly.

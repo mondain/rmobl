@@ -1,0 +1,4 @@
+- Two-way voice calls: ring, answer, decline, mute, speaker.
+- Disconnect from a peer without leaving the server, and save a new caller as a contact.
+- Announces carry a network stamp, so current Reticulum nodes list you.
+- Switching between Call and Push to talk keeps you connected.

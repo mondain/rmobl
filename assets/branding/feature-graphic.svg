@@ -26,8 +26,8 @@
   <text x="72" y="177" fill="#edfff8" font-family="sans-serif" font-weight="700" font-size="78" letter-spacing="-3">RMobl</text>
   <text x="74" y="231" fill="#a2c8bc" font-family="sans-serif" font-size="27">Voice, over Reticulum.</text>
   <path d="M74 286h360" stroke="#6de9c2" stroke-opacity=".22"/>
-  <text x="74" y="329" fill="#6de9c2" font-family="sans-serif" font-size="16" font-weight="700" letter-spacing="3">PUSH TO TALK</text>
-  <text x="74" y="360" fill="#b3cdc5" font-family="sans-serif" font-size="18">A connection, one voice at a time.</text>
+  <text x="74" y="329" fill="#6de9c2" font-family="sans-serif" font-size="16" font-weight="700" letter-spacing="3">CALLS AND PUSH TO TALK</text>
+  <text x="74" y="360" fill="#b3cdc5" font-family="sans-serif" font-size="18">Talk both ways, or one at a time.</text>
   <g transform="translate(520 -6)">
     <g fill="none" stroke="#5fe4bd" stroke-linecap="round">
       <path d="M171 188a104 104 0 0 0 0 136M341 188a104 104 0 0 1 0 136" stroke-width="9" opacity=".8"/>

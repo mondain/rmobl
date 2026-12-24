@@ -452,6 +452,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
               ? 'This preview simulates voice sessions on your device.'
               : 'Calls and push-to-talk send live audio to another RMobl.',
         ),
+        const SizedBox(height: 12),
+        const Text(
+          'Privacy: RMobl has no accounts, ads or analytics, and its developer '
+          'collects no data. Voice goes only to the person you call or talk '
+          'to, through the server or radio you choose. The full policy:',
+        ),
+        const SelectableText('https://mondain.github.io/rmobl/privacy.html'),
         if (native != null) ...[
           const SizedBox(height: 12),
           Text('Reticulum-C: ${describe(native.reticulum)}'),

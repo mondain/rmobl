@@ -30,6 +30,8 @@ class CallPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = calls.state;
     return Column(
+      // As the screen's bottom bar, it must not fill the screen.
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (state != CallState.idle && name != null) ...[
