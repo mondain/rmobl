@@ -42,7 +42,9 @@ developer trust, and it only stages screens in memory.
 - [ ] What's New, for each version
 - [ ] Primary category, and a secondary one if wanted
 - [ ] Support URL (required)
-- [ ] Privacy Policy URL (required). There is no privacy policy in this repo yet
+- [ ] Privacy Policy URL (required):
+  `https://mondain.github.io/rmobl/privacy.html`, from `web/privacy.html`. It
+  works once a release containing that page has been deployed
 - [ ] Marketing URL (optional) and copyright line
 - [ ] Age rating questionnaire
 - [ ] Price and availability

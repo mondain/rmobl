@@ -1,17 +1,65 @@
-# Google Play artwork
+# Google Play submission
 
-- `icon.png`: 512 × 512 store icon. Upload this separately from the app.
-- `feature-graphic.png`: 1024 × 500 feature graphic.
-- `screenshots/`: three 1080 × 2130 phone screenshots from the Android app,
-  with the status and navigation bars cropped off. All show it not connected.
+| Item | Where | Play Console field |
+| --- | --- | --- |
+| Icon, 512 x 512 | `icon.png` | Main store listing, App icon |
+| Feature graphic, 1024 x 500 | `feature-graphic.png` | Feature graphic |
+| Phone screenshots, 1080 x 1920 | `screenshots/phone/` | Phone screenshots |
+| 7-inch tablet screenshots | `screenshots/tablet-7/` | 7-inch tablet screenshots |
+| 10-inch tablet screenshots | `screenshots/tablet-10/` | 10-inch tablet screenshots |
+| Name, descriptions, release notes | `listing/*.txt` | Main store listing and the release |
+| Privacy policy | `web/privacy.html` in the repository root | App content, Privacy policy |
+| Form answers | `listing/console-answers.txt` | Store settings and App content |
 
-The editable SVGs are in `assets/branding/`. To regenerate the PNGs and
-the Android and iOS app icons, run `python3 tool/render_branding.py` with
-system librsvg, Cairo and GdkPixbuf installed. The foreground is inset for Android adaptive
-icon masks; the legacy launcher icons use the same artwork.
+## Regenerating
 
-Before submitting, upload the screenshots in Play Console, taking new ones if
-the UI has changed. Avoid exposing real contact addresses or private keys. Review Play Console's
-current screenshot and listing requirements, complete the listing and
-policy declarations, and configure release signing; these assets alone do
-not make the app ready for publication.
+Screenshots, with an Android emulator running:
+
+```sh
+tool/play_screenshots.sh
+```
+
+It stages the app with made-up peers. The test it runs uninstalls the app, so
+the script refuses anything but an emulator.
+
+The feature graphic and icons are rendered from `assets/branding/` with
+`python3 tool/render_branding.py`, which needs system librsvg, Cairo and
+GdkPixbuf.
+
+## Building the app bundle
+
+Play takes an app bundle signed with your upload key. Create the key once and
+keep it and its password safe and out of the repository:
+
+```sh
+keytool -genkeypair -v -keystore ~/rmobl-upload.jks -alias upload \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Then write `android/key.properties`, which Git ignores:
+
+```properties
+storeFile=/home/you/rmobl-upload.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+```sh
+flutter build appbundle --release
+```
+
+The bundle is `build/app/outputs/bundle/release/app-release.aab`. Without
+`key.properties` it is signed with the debug key, which Play rejects.
+
+Once `key.properties` exists, release APKs are signed with that key too. A phone
+with a debug-signed RMobl then has to uninstall it first, which deletes its
+identity and contacts: export the identity before doing that.
+
+## Before submitting
+
+- Deploy a release, so that the privacy policy's address works.
+- Raise the build number in `pubspec.yaml` for every upload.
+- A personal developer account created after 13 November 2023 must run a closed
+  test with at least 12 testers for 14 days before it can publish to
+  production.

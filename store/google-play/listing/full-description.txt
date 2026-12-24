@@ -1,0 +1,29 @@
+RMobl carries your voice over Reticulum, the open networking stack for building your own networks. There is no account, no phone number and no company server in the middle.
+
+TWO WAYS TO TALK
+- Call: a two-way conversation with another RMobl user. The other phone rings, and they answer or decline. Mute, speaker and hang up are one tap.
+- Push to talk: hold to speak, release to listen.
+
+YOU CHOOSE THE NETWORK
+- Connect to a Reticulum node over TCP: one you run, or one you trust.
+- Or use an RNode LoRa radio on USB or Bluetooth for push-to-talk without the internet.
+
+PRIVATE BY DESIGN
+- Voice is encrypted between the two devices.
+- Your identity is a key created on your phone. You can export it, or import one you already use.
+- Nothing is heard until you accept the caller.
+- No ads, no analytics, no data collected by the developer.
+
+CONTACTS
+Save destinations under names, and choose which contacts are accepted for push-to-talk without asking. Calls always ring.
+
+WHAT YOU NEED
+RMobl talks to other copies of RMobl. Both of you need a way onto the same Reticulum network: a server's address, or radios in range of each other. RMobl does not place telephone calls and cannot reach emergency services.
+
+LIMITS IN THIS VERSION
+- Calls need a server connection; a radio carries push-to-talk only.
+- The app must be open to ring or receive. Calls end if you leave it.
+- Voice over radio is new and has had little testing.
+- RMobl does not yet talk to Sideband or LXST.
+
+RMobl is open source.

@@ -442,8 +442,9 @@ needs a C compiler for your own computer.
 flutter build apk --debug
 ```
 
-Release builds are signed with the debug key, since release signing is not set
-up.
+Release builds are signed with the debug key unless `android/key.properties`
+names an upload key; see the
+[Google Play notes](store/google-play/README.md).
 
 ### Web
 
@@ -586,9 +587,8 @@ ctest --test-dir build/native-wasm --output-on-failure
 
 The icon and feature graphic sources are in `assets/branding/`, and the
 rendered Google Play images are in `store/google-play/`. See the
-[Google Play artwork notes](store/google-play/README.md) for regenerating them
-and for what is still needed before publishing there, including release
-signing.
+[Google Play notes](store/google-play/README.md) for the listing text,
+regenerating the images, and building the signed bundle.
 
 `store/app-store/` holds App Store screenshots for the iPhone 6.9-inch
 (`iphone-6.9/`) and iPad 13-inch (`ipad-13/`) sizes: connect, peers, calling,

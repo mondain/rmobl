@@ -250,6 +250,19 @@ void main() {
     await disconnect(tester);
   });
 
+  testWidgets('a call keeps the app on screen, with the call at the bottom', (
+    tester,
+  ) async {
+    await open(tester);
+    await connect(tester);
+
+    await incoming(tester);
+
+    expect(find.text('RMobl').hitTestable(), findsOneWidget);
+    expect(tester.getCenter(find.text('Answer')).dy, greaterThan(1500));
+    await disconnect(tester);
+  });
+
   testWidgets('over a radio, calls need a server', (tester) async {
     await open(tester);
     await harness.session.open(
