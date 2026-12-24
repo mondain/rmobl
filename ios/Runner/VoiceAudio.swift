@@ -242,18 +242,23 @@ final class VoiceAudio: NSObject, FlutterStreamHandler {
   }
 
   private func restartCall() {
-    guard let engine = callEngine, !engine.isRunning else { return }
-    // The microphone's format may have changed with the route.
-    if let current = capture, current.engine === engine {
-      engine.inputNode.removeTap(onBus: 0)
-      if !tap(current) {
-        current.sink(FlutterError(code: "microphone", message: "Audio was interrupted", details: nil))
-        stopCapture()
-        return
+    guard let engine = callEngine else { return }
+    if !engine.isRunning {
+      // The microphone's format may have changed with the route.
+      if let current = capture, current.engine === engine {
+        engine.inputNode.removeTap(onBus: 0)
+        if !tap(current) {
+          current.sink(FlutterError(code: "microphone", message: "Audio was interrupted", details: nil))
+          stopCapture()
+          return
+        }
       }
+      try? engine.start()
     }
-    try? engine.start()
+    // After a change the player renders nothing until started afresh, though it
+    // reports playing, even when the engine is already running again.
     if let current = playback, current.engine === engine, engine.isRunning {
+      current.player.stop()
       current.player.play()
     }
   }
