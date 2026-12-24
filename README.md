@@ -2,11 +2,11 @@
 
 A voice app for [Reticulum](https://github.com/markqvist/Reticulum), built
 with [Flutter](https://github.com/flutter/flutter). It has live push-to-talk
-between RMobl installs through a Reticulum node on TCP, tried between Android
-and iOS devices.
+and two-way calls between RMobl installs through a Reticulum node on TCP.
+Push-to-talk has been tried between Android and iOS devices; calls have not
+yet been tried on devices.
 
-It is early software. Full-duplex calls are still simulated, and RMobl does
-not yet talk to Sideband or LXST.
+It is early software, and RMobl does not yet talk to Sideband or LXST.
 
 On Android it can also talk to another RMobl install
 [over an RNode radio](#over-an-rnode-radio). Voice over radio is new and has had
@@ -17,7 +17,7 @@ one short indoor test.
 | Feature | Android | Web | iOS |
 | --- | --- | --- | --- |
 | Push-to-talk with live audio | Yes | Simulated | Yes |
-| Calls | Simulated | Simulated | Simulated |
+| Two-way calls through a server | Built, not yet tried | Simulated | Built, not yet tried |
 | Contacts and appearance | Yes | Yes | Yes |
 | Saved identity, import and export | Yes | No | Built, not yet tried |
 | Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly |
@@ -135,6 +135,26 @@ To talk again, choose the other device again.
 The microphone runs only while the button is held. Playback uses the media
 volume. While one side talks, the other cannot.
 
+### Call
+
+1. On each device, select **Call**, enter the host and port, and select
+   **Connect to server**.
+2. On one device, choose or type the other's destination and select **Start
+   call**.
+3. The other device rings, in either mode, with **Answer** and **Decline**.
+   The caller hears it ringing and can **Cancel**.
+4. Once answered, both talk at once. A call starts on the earpiece;
+   **Speaker** switches to the loudspeaker, **Mute** stops your microphone,
+   and **Hang up** ends it for both.
+
+A call always rings, even from a contact set to be accepted automatically. It
+ends if unanswered for 30 seconds, or after 10 seconds with nothing from the
+other side. The phone rings only while RMobl is open, and leaving the app ends
+the call. Calls need a server connection; a radio cannot carry them. Not in
+this version: calls while the app is in the background or the screen is
+locked, the phone's own call screen, video, group calls, call history and
+Sideband.
+
 ### Who can be heard
 
 No audio is sent or played until a caller is accepted. A request that is not
@@ -156,8 +176,7 @@ with the person you expect, over a channel you trust.
 A device announces itself when it connects. After that, devices that list each
 other exchange small messages, encrypted to the recipient and signed by the
 sender: one every 30 seconds to say it is still there, and one on
-disconnecting. A device that disconnects, switches to **Call** or leaves the
-app is removed from the others' lists, any link to it ends, and they show that
+disconnecting. A device that disconnects or leaves the app is removed from the others' lists, any link to it ends, and they show that
 it disconnected. One that goes silent, for example because it lost the network
 or the app was killed, is removed after about 100 seconds.
 A device that comes back is not called again by itself; choose it to call it.
@@ -175,8 +194,7 @@ called as soon as it is heard.
   control.
 - **One link at a time.** A device with a link ignores other callers, so
   anyone who can reach the node can keep it busy for a while.
-- **No background use.** Leaving the app or switching to **Call**
-  disconnects. On Android and iOS the screen stays on while RMobl is in front,
+- **No background use.** Leaving the app disconnects. On Android and iOS the screen stays on while RMobl is in front,
   so that an idle screen does not end the connection.
 - **RMobl only.** Audio is Opus at 16 kb/s in an encrypted Reticulum link,
   with RMobl's own signaling under the destination name `rmobl.ptt`. See the
@@ -365,7 +383,7 @@ it.
 version, the open-source licenses, and on Android and iOS whether the native
 Reticulum-C and Opus libraries work on the device.
 
-**Call** mode, and **Push to talk** on the web, are demonstrations: they use no
+**Call** and **Push to talk** on the web are demonstrations: they use no
 microphone, playback, or network.
 
 ### Device tests

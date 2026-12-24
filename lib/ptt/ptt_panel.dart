@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../call/call_controller.dart';
 import '../network/packet_transport.dart';
 import '../radio/serial_devices.dart';
 import 'connection_settings.dart';
@@ -431,7 +432,11 @@ class _PttPanelState extends State<PttPanel> {
             ),
             title: Text(widget.names[peer] ?? peer),
             subtitle: widget.names.containsKey(peer) ? Text(peer) : null,
-            onTap: session.talking ? null : () => widget.onPeer(peer),
+            onTap:
+                session.talking ||
+                    (session.calls?.state ?? CallState.idle) != CallState.idle
+                ? null
+                : () => widget.onPeer(peer),
           ),
       ],
     );
