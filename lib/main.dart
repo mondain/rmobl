@@ -212,37 +212,62 @@ class _VoiceScreenState extends State<VoiceScreen> {
     });
   }
 
+  /// Answers the caller at once, then offers to save one that is new.
+  Future<void> _accept(String destination) async {
+    _ptt?.accept(destination);
+    try {
+      final contacts = await widget.contactsStore.read();
+      if (!mounted ||
+          contacts.any((contact) => contact.destination == destination)) {
+        return;
+      }
+      final name = await _askCallerName();
+      if (!mounted || name == null) return;
+      await _saveContact(Contact(name: name, destination: destination));
+    } catch (_) {
+      _contactsNotSaved();
+    }
+  }
+
+  Future<String?> _askCallerName() => showDialog<String>(
+    context: context,
+    builder: (_) => const _CallerNameDialog(),
+  );
+
+  /// Saves [saved] in place of any contact with its destination.
+  Future<void> _saveContact(Contact saved) async {
+    // Read again: the contacts may have changed while a name was typed.
+    final contacts = [
+      for (final contact in await widget.contactsStore.read())
+        if (contact.destination != saved.destination) contact,
+      saved,
+    ];
+    await widget.contactsStore.write(contacts);
+    if (mounted) _applyContacts(contacts);
+  }
+
+  void _contactsNotSaved() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Could not save contacts')));
+  }
+
   Future<void> _alwaysAccept(String destination) async {
     try {
-      var contacts = await widget.contactsStore.read();
+      final contacts = await widget.contactsStore.read();
       if (!mounted) return;
       var name = contacts
           .where((contact) => contact.destination == destination)
           .firstOrNull
           ?.name;
-      name ??= await showDialog<String>(
-        context: context,
-        builder: (_) => const _CallerNameDialog(),
-      );
+      name ??= await _askCallerName();
       if (!mounted || name == null) return;
-      final trusted = Contact(
-        name: name,
-        destination: destination,
-        autoAccept: true,
+      // Applying this accepts the caller too, if it is still waiting.
+      await _saveContact(
+        Contact(name: name, destination: destination, autoAccept: true),
       );
-      contacts = [
-        for (final contact in contacts)
-          if (contact.destination != destination) contact,
-        trusted,
-      ];
-      await widget.contactsStore.write(contacts);
-      // Accepts the caller too, if it is still waiting.
-      if (mounted) _applyContacts(contacts);
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Could not save contacts')));
+      _contactsNotSaved();
     }
   }
 
@@ -565,6 +590,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       serial: widget.serialDevices,
                       bluetooth: widget.bluetoothDevices,
                       names: _names,
+                      onAccept: (caller) => unawaited(_accept(caller)),
                       onAlwaysAccept: (caller) =>
                           unawaited(_alwaysAccept(caller)),
                       onPeer: (peer) {

@@ -709,4 +709,42 @@ void main() {
     expect(session.linkedPeer, peerHex);
     session.disconnect();
   });
+
+  group('hanging up', () {
+    test('does not call the peer back when it is heard again', () async {
+      await link();
+      final calls = node.calls.length;
+
+      session.hangUp();
+      transport.deliver(announceFrom(peer));
+
+      expect(node.calls, hasLength(calls));
+      expect(session.linkedPeer, isNull);
+      expect(session.state, PttState.connected);
+    });
+
+    test('gives up on a call not yet answered', () async {
+      await connect();
+      transport.deliver(announceFrom(peer));
+      session.select(peerHex);
+      final calls = node.calls.length;
+      expect(session.inCall, isTrue);
+
+      session.hangUp();
+      transport.deliver(announceFrom(peer));
+
+      expect(node.calls, hasLength(calls));
+      expect(session.inCall, isFalse);
+    });
+
+    test('lets the peer be chosen and called again', () async {
+      await link();
+      final calls = node.calls.length;
+      session.hangUp();
+
+      session.select(peerHex);
+
+      expect(node.calls, hasLength(calls + 1));
+    });
+  });
 }

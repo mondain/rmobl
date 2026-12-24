@@ -148,6 +148,10 @@ class PttSession extends ChangeNotifier {
   /// A caller that has not been accepted or declined yet.
   String? get caller => _stage == _Link.ringing ? _link : null;
 
+  /// Whether there is a call, answered or not, that this side can end.
+  bool get inCall =>
+      _calling || _stage == _Link.waiting || _stage == _Link.open;
+
   /// Announced peers, in the order first heard.
   List<String> get peers => List.unmodifiable(_peers);
 
@@ -341,6 +345,18 @@ class PttSession extends ChangeNotifier {
     if (destination != caller) return;
     _declined.add(destination);
     _hangUp('Declined the caller.');
+  }
+
+  /// Ends the call but stays connected. The peer is not called again until it
+  /// is chosen again.
+  void hangUp() {
+    if (!inCall) return;
+    stopTalking();
+    _target = null;
+    _calling = false;
+    _hangUp('Disconnected from the peer.');
+    // So that its leaving later is not reported as news about this call.
+    _lastLink = null;
   }
 
   void _hangUp(String message) {

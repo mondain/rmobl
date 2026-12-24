@@ -16,6 +16,7 @@ class PttPanel extends StatefulWidget {
     required this.session,
     required this.onPeer,
     required this.names,
+    required this.onAccept,
     required this.onAlwaysAccept,
     required this.store,
     this.serial,
@@ -38,6 +39,7 @@ class PttPanel extends StatefulWidget {
   final Map<String, String> names;
 
   /// Asks to accept a caller now and from now on.
+  final ValueChanged<String> onAccept;
   final ValueChanged<String> onAlwaysAccept;
 
   @override
@@ -336,6 +338,11 @@ class _PttPanelState extends State<PttPanel> {
             _ => 'Disconnect from $target',
           }),
         ),
+        if (session.inCall)
+          FilledButton.tonal(
+            onPressed: session.hangUp,
+            child: const Text('Disconnect from peer'),
+          ),
         if (session.preparing)
           const Text(
             'Preparing to be discoverable. This takes a moment the first time.',
@@ -397,7 +404,7 @@ class _PttPanelState extends State<PttPanel> {
             children: [
               Expanded(
                 child: FilledButton(
-                  onPressed: () => session.accept(caller),
+                  onPressed: () => widget.onAccept(caller),
                   child: const Text('Accept'),
                 ),
               ),
