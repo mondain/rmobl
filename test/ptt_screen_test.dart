@@ -6,6 +6,8 @@ import 'package:rmobl/contacts/contact.dart';
 import 'package:rmobl/main.dart';
 import 'package:rmobl/ptt/identity_text.dart';
 
+import 'package:rmobl/ptt/ptt_session.dart';
+
 import 'ptt_fakes.dart';
 
 void main() {
@@ -154,7 +156,9 @@ void main() {
     expect(destinationText(tester), isEmpty);
 
     await tester.tap(find.text('Accept'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     harness.transport.deliver(payload([1, 3]));
     await tester.pump();
 
@@ -172,7 +176,9 @@ void main() {
     harness.transport.deliver(incomingFrom(peer));
     await tester.pump();
     await tester.tap(find.text('Accept'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
 
     await disconnect(tester);
 
@@ -224,6 +230,57 @@ void main() {
 
     expect(find.text('Ada'), findsOneWidget);
     expect(find.text('Accept'), findsOneWidget);
+    await disconnect(tester);
+  });
+
+  Future<void> accept(WidgetTester tester) async {
+    await tester.tap(find.text('Accept'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('accepting a new caller offers to save it', (tester) async {
+    await open(tester);
+    await ring(tester);
+
+    await accept(tester);
+
+    // The call is answered already; saving does not hold it up.
+    expect(harness.node.payloads.last, [pttAccept]);
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Ada');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(contacts.contacts.single.name, 'Ada');
+    expect(contacts.contacts.single.destination, peerHex);
+    expect(contacts.contacts.single.autoAccept, isFalse);
+    expect(find.widgetWithText(ListTile, 'Ada'), findsNothing);
+    await disconnect(tester);
+  });
+
+  testWidgets('a caller need not be saved', (tester) async {
+    await open(tester);
+    await ring(tester);
+    await accept(tester);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(contacts.contacts, isEmpty);
+    expect(find.text('Ready to talk'), findsOneWidget);
+    await disconnect(tester);
+  });
+
+  testWidgets('accepting a saved contact asks nothing more', (tester) async {
+    await open(
+      tester,
+      saved: [Contact(name: 'Ada', destination: peerHex)],
+    );
+    await ring(tester);
+
+    await accept(tester);
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Ready to talk'), findsOneWidget);
     await disconnect(tester);
   });
 
@@ -502,6 +559,32 @@ void main() {
     expect(find.text('Accept'), findsNothing);
     expect(find.text('Declined the caller.'), findsOneWidget);
     expect(destinationText(tester), isEmpty);
+    await disconnect(tester);
+  });
+
+  testWidgets('ends a call and stays connected to the server', (tester) async {
+    await open(tester);
+    await linkPeer(tester);
+
+    await tester.tap(find.text('Disconnect from peer'));
+    await tester.pump();
+
+    expect(harness.node.hangUps, 1);
+    expect(find.text('Disconnected from the peer.'), findsOneWidget);
+    expect(find.text('Disconnect from peer'), findsNothing);
+    expect(find.text('Disconnect from server'), findsOneWidget);
+    await disconnect(tester);
+  });
+
+  testWidgets('offers no call to end while there is none', (tester) async {
+    await open(tester);
+    await connect(tester);
+    expect(find.text('Disconnect from peer'), findsNothing);
+
+    harness.transport.deliver(incomingFrom(peer));
+    await tester.pump();
+    // A caller still waiting is declined instead.
+    expect(find.text('Disconnect from peer'), findsNothing);
     await disconnect(tester);
   });
 

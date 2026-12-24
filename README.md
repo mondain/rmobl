@@ -129,6 +129,9 @@ enforce_stamps = No
 4. Hold **Hold to talk** while speaking. The phone asks for the microphone the
    first time; hold again after allowing it.
 
+**Disconnect from peer** ends the call and leaves you connected to the server.
+To talk again, choose the other device again.
+
 The microphone runs only while the button is held. Playback uses the media
 volume. While one side talks, the other cannot.
 
@@ -138,6 +141,9 @@ No audio is sent or played until a caller is accepted. A request that is not
 answered in 30 seconds is dropped. Choosing a destination yourself, including
 from your contacts, accepts it in advance, so it can call you back without
 asking. Accepted and declined callers are remembered until you disconnect.
+
+When you accept a caller you have not saved, you are offered to save it as a
+contact; the call goes ahead while you type, and **Cancel** skips it.
 
 **Always accept** saves the caller as a contact whose calls are accepted
 without asking. The **Accept calls automatically** switch on a contact turns
