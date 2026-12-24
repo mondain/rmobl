@@ -28,7 +28,7 @@ set(RNC_COMPRESSION OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(reticulum_c
     GIT_REPOSITORY https://github.com/mondain/reticulum-c.git
-    GIT_TAG 744f1032c2b90820e6254501b9e7269dbe2b08da # v0.9.2
+    GIT_TAG 6216eaabba8a27d8378efd2ec6da7e68eda606c5 # v0.10.0
 )
 # Build RMobl smoke tests without compiling dependency test suites.
 set(rmobl_build_testing "${BUILD_TESTING}")
