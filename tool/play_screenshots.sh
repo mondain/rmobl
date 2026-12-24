@@ -67,8 +67,7 @@ for kind in "$@"; do
   rm -rf "$out"
   mkdir -p "$out"
   for shot in "$work"/*.png; do
-    # Play takes at most eight and no alpha channel.
-    [[ "$shot" == *01-connect.png ]] && continue
+    # Play takes at most eight, as many as are staged, and no alpha channel.
     convert "$shot" -alpha off "PNG24:$out/$(basename "$shot")"
   done
   echo "   wrote $(ls "$out" | wc -l) screenshots to $out"

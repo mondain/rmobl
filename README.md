@@ -591,10 +591,11 @@ rendered Google Play images are in `store/google-play/`. See the
 regenerating the images, and building the signed bundle.
 
 `store/app-store/` holds App Store screenshots for the iPhone 6.9-inch
-(`iphone-6.9/`) and iPad 13-inch (`ipad-13/`) sizes: connect, peers, linked,
-receiving, contacts, and dark mode. Take new ones if the UI changes, and avoid
-showing real contact addresses or private keys. These images alone do not make
-the app ready for the App Store.
+(`iphone-6.9/`) and iPad 13-inch (`ipad-13/`) sizes: connect, peers, calling,
+in a call, linked, receiving, contacts, and dark mode. `tool/store_screenshots.sh`
+takes them again. Avoid showing real contact addresses or private keys. See the
+[App Store checklist](store/app-store/README.md) for what else is needed. These
+images alone do not make the app ready for the App Store.
 
 ## Releases
 

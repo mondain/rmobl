@@ -13,10 +13,11 @@ import 'package:rmobl/storage/app_storage.dart';
 
 import '../test/ptt_fakes.dart';
 
-// Stages the app for the store screenshots with made-up peers, and waits
-// at each one for tool/store_screenshots.sh (iOS) or tool/play_screenshots.sh
-// (Android) to take the picture. Not a test of anything. Run it through one of
-// those scripts, which pass SHOTS_DIR.
+// Stages the app for the App Store screenshots with made-up peers, and waits
+// at each one for tool/store_screenshots.sh to take the picture. Not a test of
+// anything. Run it through that script. On a simulator the script passes
+// SHOTS_DIR and the test waits for each picture; on an iPhone, where the app
+// cannot reach that folder, it prints STORE_SHOT and waits a fixed time.
 const _dir = String.fromEnvironment('SHOTS_DIR');
 
 Uint8List _bytes(String hex) => Uint8List.fromList([
@@ -65,6 +66,16 @@ void main() {
       during?.call();
       await tester.pump(const Duration(milliseconds: 100));
       await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (_dir.isEmpty) {
+      // ignore: avoid_print
+      print('STORE_SHOT $name');
+      for (var i = 0; i < 100; i++) {
+        during?.call();
+        await tester.pump(const Duration(milliseconds: 100));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      return;
     }
     File('$_dir/$name.req').writeAsStringSync('');
     final done = File('$_dir/$name.ok');
@@ -126,25 +137,25 @@ void main() {
     await tester.pump();
     transport.deliver(announceFrom(1));
     transport.deliver(announceFrom(2));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await shoot(tester, '02-peers');
+
     await tester.tap(find.widgetWithText(ListTile, 'Alex'));
+    await tester.pump();
+    await tester.tap(find.text('Start call'));
+    await tester.pump();
+    transport.deliver(linked(1));
+    transport.deliver(payload([10]));
     await tester.pumpAndSettle();
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle();
-    await shoot(tester, '02-call');
+    await shoot(tester, '03-calling');
 
-    transport.deliver(incomingFrom(1));
-    transport.deliver(payload([6]));
-    await tester.pumpAndSettle();
-    await shoot(tester, '03-incoming');
-
-    await tester.tap(find.text('Answer'));
-    await tester.pump(const Duration(milliseconds: 300));
-    // Still-there messages keep the call from ending while it is pictured.
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(seconds: 2));
+    transport.deliver(payload([7]));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 3));
       transport.deliver(payload([11]));
     }
+    await tester.pump();
     await shoot(
       tester,
       '04-in-call',
@@ -160,7 +171,7 @@ void main() {
     transport.deliver(linked(1));
     transport.deliver(payload([3]));
     await tester.pumpAndSettle();
-    await shoot(tester, '05-push-to-talk');
+    await shoot(tester, '05-linked');
 
     await shoot(
       tester,
