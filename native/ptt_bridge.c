@@ -1,6 +1,7 @@
 #include "ptt_bridge.h"
 #include "node_random.h"
 
+#include <reticulum_c/rnc_netstamp.h>
 #include <reticulum_c/rnc_node.h>
 #include <stdlib.h>
 #include <string.h>
@@ -130,6 +131,15 @@ static int poll_link(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
         break;
     }
     return 1;
+}
+
+/* Transport nodes drop path requests without a stamp. This one is cheap enough,
+ * some 60000 hashes, to search for as the request is made. */
+static int stamp_path_request(void *context, const uint8_t material[32], uint8_t stamp[14]) {
+    static const double path_request_cost = 15.8; /* the reference's default */
+    (void)context;
+    return rnc_netstamp_find(material, 32, path_request_cost, rmobl_random, NULL, 0, stamp,
+                             NULL) == RNC_OK;
 }
 
 /* The first hop's share of the time to establish a link: as the reference, with
@@ -312,6 +322,7 @@ rmobl_ptt *rmobl_ptt_create(const uint8_t *key, uint32_t bitrate) {
                      : rnc_identity_from_private(&ptt->identity, key)) != RNC_OK ||
         (ptt->node = rnc_node_new(&ptt->identity, 0, rmobl_random, NULL)) == NULL ||
         rnc_node_add_interface(ptt->node, INTERFACE_ID, ptt->bitrate) != RNC_OK ||
+        rnc_node_set_stamp_provider(ptt->node, stamp_path_request, NULL) != RNC_OK ||
         rnc_node_add_destination(ptt->node, &ptt->identity, destination_name, NULL, 0,
                                  ptt->destination) != RNC_OK) {
         rmobl_ptt_free(ptt);
@@ -337,6 +348,18 @@ int rmobl_ptt_destination(const rmobl_ptt *ptt,
     }
     memcpy(destination, ptt->destination, RMOBL_DESTINATION_SIZE);
     return 1;
+}
+
+int rmobl_ptt_stamp_material(const rmobl_ptt *ptt,
+                             uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]) {
+    return ptt != NULL && material != NULL &&
+           rnc_node_destination_stamp_material(ptt->node, ptt->destination, material) == RNC_OK;
+}
+
+int rmobl_ptt_set_stamp(rmobl_ptt *ptt, const uint8_t stamp[RMOBL_STAMP_SIZE]) {
+    return ptt != NULL && stamp != NULL &&
+           rnc_node_set_stamp_emission(ptt->node, 0, RMOBL_STAMP_COST) == RNC_OK &&
+           rnc_node_set_destination_stamp(ptt->node, ptt->destination, stamp) == RNC_OK;
 }
 
 int rmobl_ptt_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {

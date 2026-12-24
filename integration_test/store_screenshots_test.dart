@@ -86,6 +86,7 @@ void main() {
         () => Uint8List(64),
       ),
       identityFiles: FakeIdentityFiles(),
+      stamp: PttHarness().stamps,
       messagingAddress: (_) => _bytes(_me),
       createNode: (identity, bitrate) => node,
       connect: (host, port) async => transport,

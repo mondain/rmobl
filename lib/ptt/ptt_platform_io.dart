@@ -6,25 +6,32 @@ import '../native/hdlc.dart';
 import '../native/native_library.dart';
 import '../native/ptt_node.dart';
 import '../native/radio_codecs.dart';
+import '../native/stamp.dart';
 import '../network/tcp_transport.dart';
 import '../radio/channel_ble_serial.dart';
 import '../radio/channel_usb_serial.dart';
 import '../radio/serial_devices.dart';
+import '../storage/file_app_storage.dart';
 import 'channel_identity_files.dart';
 import 'channel_secret_store.dart';
 import 'ptt_identity.dart';
 import 'ptt_session.dart';
+import 'ptt_stamp.dart';
 
 final _identity = PttIdentity(
   const ChannelSecretStore(),
   NativePttNode.newIdentity,
 );
 
+// Shared, so that only one search runs however many sessions there are.
+final _stamp = PttStamp(defaultAppStorage, findStamp);
+
 PttSession Function()? createPtt() {
   if (!hasNativeLibraries) return null;
   return () => PttSession(
     identity: _identity,
     identityFiles: const ChannelIdentityFiles(),
+    stamp: _stamp,
     messagingAddress: NativePttNode.messagingAddress,
     createNode: (identity, bitrate) =>
         NativePttNode(identity, bitrate: bitrate),

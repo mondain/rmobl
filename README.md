@@ -54,9 +54,11 @@ here. Android can instead use [an RNode radio](#over-an-rnode-radio).
 ### Set up a node
 
 Both devices need to reach a Reticulum node with transport enabled and a
-`TCPServerInterface` without interface access codes. Add this to the
-Reticulum configuration on a computer, using that computer's address, and
-start `rnsd`:
+`TCPServerInterface` without interface access codes. That can be `rnsd`, from
+[Reticulum](https://github.com/markqvist/Reticulum), or `reticulum-c-node`, from
+[Reticulum-C](https://github.com/mondain/reticulum-c), which RMobl is built on.
+Both take this configuration. Put it on a computer, using that computer's
+address:
 
 ```ini
 [reticulum]
@@ -72,6 +74,19 @@ start `rnsd`:
     announce_rate_target = 1
 ```
 
+Then start `rnsd`, or build and start `reticulum-c-node`, which needs CMake, a C
+compiler and the OpenSSL development files. For it, save the configuration to a
+file of its own:
+
+```sh
+git clone --branch v0.10.0 https://github.com/mondain/reticulum-c
+cmake -S reticulum-c -B reticulum-c/build
+cmake --build reticulum-c/build --target reticulum-c-node
+mkdir -p -m 700 node-private
+reticulum-c/build/reticulum-c-node --config node.conf \
+  --identity node-private/identity --admin node-private/admin.sock
+```
+
 Anyone who can reach that address and port can use the node.
 
 To test Android phones without opening a port to your network, set
@@ -83,6 +98,25 @@ adb -s <device-id> reverse tcp:4242 tcp:4242
 ```
 
 An Android emulator reaches the computer's `127.0.0.1` at `10.0.2.2`.
+
+### Network stamps
+
+Reticulum 1.6.2 nodes, and `reticulum-c-node` from 0.10.0, pass on only
+announces and path requests that carry a network stamp, a small proof of work.
+RMobl stamps both. The announce stamp takes some seconds to find, longer on an
+older phone, and depends only on the device's identity. It is found once, when
+you first connect, and saved. Meanwhile the screen says it is preparing to be
+discoverable, and other devices may not list this one yet. Importing another
+identity means finding its stamp.
+
+A device running RMobl 0.3.0 or older does not stamp, so such a node does not
+list it. `reticulum-c-node` can accept it with this in its configuration;
+`rnsd` 1.6.2 has no working equivalent:
+
+```ini
+[stamps]
+enforce_stamps = No
+```
 
 ### Talk
 
@@ -462,12 +496,12 @@ flutter test integration_test/audio_test.dart -d <device-id>
 ### Native code
 
 The CMake project in `native/` pins
-[Reticulum-C](https://github.com/mondain/reticulum-c) v0.9.2,
+[Reticulum-C](https://github.com/mondain/reticulum-c) v0.10.0,
 [libopus](https://github.com/xiph/opus) 1.6.1 and
 [Codec2](https://github.com/drowe67/codec2) 1.2.0. It builds three libraries:
 
-- `rmobl_reticulum`: announces, TCP framing, and push-to-talk links and
-  messages
+- `rmobl_reticulum`: announces and their network stamps, TCP framing, and
+  push-to-talk links and messages
 - `rmobl_opus`: the voice codec, with 20 ms mono frames at 16 kb/s wideband,
   a 12 kb/s narrowband profile, and 8 and 6 kb/s constant rate profiles for
   radio voice
@@ -491,7 +525,7 @@ ctest --test-dir build/native --output-on-failure
 
 CMake normally fetches both dependencies. For an offline build, add the source
 overrides to the configure command. Use Reticulum-C commit
-`744f1032c2b90820e6254501b9e7269dbe2b08da` and the extracted Opus 1.6.1
+`6216eaabba8a27d8378efd2ec6da7e68eda606c5` and the extracted Opus 1.6.1
 release archive.
 [Opus release and checksum](https://opus-codec.org/release/stable/2026/01/14/libopus-1_6_1.html)
 

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -109,6 +111,23 @@ void main() {
     for (final frame in serial.radio.written)
       if (frame.command == 0x00) String.fromCharCodes(frame.data),
   ];
+
+  testWidgets('says when it is still preparing to be discoverable', (
+    tester,
+  ) async {
+    await open(tester);
+    harness.stored.clear();
+    await tester.enterText(find.widgetWithText(TextField, 'Host'), 'hub');
+    await tap(tester, 'Connect to server');
+
+    expect(find.textContaining('Preparing to be discoverable'), findsOneWidget);
+
+    harness.searches.single.complete(Uint8List.fromList([local, 2]));
+    await tester.pump();
+
+    expect(find.textContaining('Preparing to be discoverable'), findsNothing);
+    await tap(tester, 'Disconnect from server');
+  });
 
   testWidgets('offers a USB radio only where serial devices exist', (
     tester,

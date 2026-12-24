@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -12,6 +13,8 @@ import 'package:rmobl/network/packet_transport.dart';
 import 'package:rmobl/ptt/ptt_identity.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
+import 'package:rmobl/ptt/ptt_stamp.dart';
+import 'package:rmobl/storage/app_storage.dart';
 import 'package:rmobl/radio/byte_link.dart';
 import 'package:rmobl/radio/radio_voice.dart';
 import 'package:rmobl/radio/serial_devices.dart';
@@ -52,6 +55,20 @@ class FakePttNode implements PttNode {
 
   @override
   void announce() => _send('announce');
+
+  @override
+  Uint8List get stampMaterial => Uint8List(90)..[0] = local;
+
+  /// The stamp announces carry, once one is accepted. A real stamp is for one
+  /// identity; here its first byte says which.
+  List<int>? stamp;
+
+  @override
+  bool setStamp(Uint8List candidate) {
+    if (candidate.first != local) return false;
+    stamp = candidate.toList();
+    return true;
+  }
 
   /// The first byte of each destination told something, and what.
   final told = <(int, PttPresence)>[];
@@ -274,6 +291,26 @@ class PttHarness {
   final node = FakePttNode();
   final identity = Uint8List.fromList(List.generate(64, (i) => i));
   late final store = MemorySecretStore()..saved = identity;
+
+  /// What storage holds: by default a stamp for this identity.
+  final stored = <StorageEntry, String>{
+    StorageEntry.stamp: base64Encode([local, 1]),
+  };
+
+  /// Each search for a stamp, to be completed by the test.
+  final searches = <Completer<Uint8List>>[];
+
+  late final stamps = PttStamp(
+    AppStorage(
+      read: (entry) async => stored[entry],
+      write: (entry, value) async => stored[entry] = value,
+    ),
+    (material) {
+      searches.add(Completer());
+      return searches.last.future;
+    },
+  );
+
   Uint8List? usedIdentity;
   int? usedBitrate;
   final transport = FakeTransport();
@@ -284,6 +321,7 @@ class PttHarness {
   late final session = PttSession(
     identity: PttIdentity(store, () => Uint8List(64)),
     identityFiles: files,
+    stamp: stamps,
     // Stands for the hash: the first byte of the key, repeated.
     messagingAddress: (identity) => destinationOf(identity.first),
     createNode: (identity, bitrate) {

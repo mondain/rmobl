@@ -15,6 +15,7 @@ import '../radio/radio_voice.dart';
 import 'ptt_connection.dart';
 import 'ptt_identity.dart';
 import 'ptt_node.dart';
+import 'ptt_stamp.dart';
 
 enum PttState { disconnected, connecting, connected, disconnecting }
 
@@ -46,6 +47,7 @@ class PttSession extends ChangeNotifier {
   PttSession({
     required this._identity,
     required this._identityFiles,
+    required this._stamp,
     required this._messagingAddress,
     required this._createNode,
     required this._connect,
@@ -66,6 +68,7 @@ class PttSession extends ChangeNotifier {
 
   final PttIdentity _identity;
   final IdentityFiles _identityFiles;
+  final PttStamp _stamp;
   final Uint8List Function(Uint8List identity) _messagingAddress;
   final PttNode Function(Uint8List identity, int bitrate) _createNode;
   final Connect _connect;
@@ -85,6 +88,7 @@ class PttSession extends ChangeNotifier {
   String? _link;
   _Link _stage = _Link.none;
   bool _calling = false;
+  bool _preparing = false;
   final _approved = <String>{};
   Set<String> _trusted = {};
   final _declined = <String>{};
@@ -131,6 +135,9 @@ class PttSession extends ChangeNotifier {
 
   PttState get state => _state;
   String get message => _message;
+
+  /// Whether the stamp that lets others hear this device is being searched for.
+  bool get preparing => _preparing;
 
   /// The local destination, known once a connection has been attempted.
   String? get destination => _destination;
@@ -206,10 +213,12 @@ class PttSession extends ChangeNotifier {
       }
       return;
     }
+    final saved = await _stamp.saved();
     if (connection != _connection) return;
     try {
       final node = _node = _createNode(identity, via.bitrate);
       _destination = hexString(node.destination);
+      final stamped = saved != null && node.setStamp(saved);
       final transport = await via.open();
       if (connection != _connection) {
         await transport.close();
@@ -229,11 +238,32 @@ class PttSession extends ChangeNotifier {
       _ticker = Timer.periodic(_tickInterval, (_) => _use(_tick));
       _use((node) => node.announce());
       _notify();
+      // Some nodes pass the unstamped announce on, so it is sent regardless.
+      if (!stamped) unawaited(_prepare(node, connection));
     } on ConnectionException catch (error) {
       if (connection == _connection) _drop('${error.message}.');
     } catch (_) {
       if (connection == _connection) _drop('Could not connect.');
     }
+  }
+
+  Future<void> _prepare(PttNode node, int connection) async {
+    final material = node.stampMaterial;
+    _preparing = true;
+    _notify();
+    try {
+      final stamp = await _stamp.search(material);
+      if (connection != _connection) return;
+      _preparing = false;
+      _use((node) {
+        if (node.setStamp(stamp)) node.announce();
+      });
+    } catch (_) {
+      if (connection != _connection) return;
+      _preparing = false;
+      _message = 'Could not prepare to be discoverable.';
+    }
+    _notify();
   }
 
   /// Announces again, for when the first one may have been lost.
@@ -778,6 +808,7 @@ class PttSession extends ChangeNotifier {
   void _drop(String message) {
     if (_state == PttState.connecting) _via.abandon?.call();
     final connection = ++_connection;
+    _preparing = false;
     _talk++;
     _ticker?.cancel();
     _ticker = null;

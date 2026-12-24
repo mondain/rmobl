@@ -50,6 +50,14 @@ RMOBL_NODE_API void rmobl_ptt_free(rmobl_ptt *ptt);
 RMOBL_NODE_API int rmobl_ptt_destination(const rmobl_ptt *ptt,
     uint8_t destination[RMOBL_DESTINATION_SIZE]);
 
+/* Writes what a stamp for the local destination covers. */
+RMOBL_NODE_API int rmobl_ptt_stamp_material(const rmobl_ptt *ptt,
+    uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]);
+/* Announces carry stamp from now on. Returns 0 when it is not the local
+ * destination's or falls short of RMOBL_STAMP_COST. Path and link requests are
+ * stamped without being asked for. */
+RMOBL_NODE_API int rmobl_ptt_set_stamp(rmobl_ptt *ptt, const uint8_t stamp[RMOBL_STAMP_SIZE]);
+
 /* The functions below return 1 on success and 0 otherwise. */
 RMOBL_NODE_API int rmobl_ptt_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms);
 /* Opens a link to a destination, replacing any other. Returns 0 and asks the

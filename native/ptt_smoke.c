@@ -1,6 +1,7 @@
 /* Two push-to-talk instances joined by a transport node, as through rnsd. */
 #include "ptt_bridge.h"
 
+#include <reticulum_c/rnc_netstamp.h>
 #include <reticulum_c/rnc_node.h>
 
 #include <stdio.h>
@@ -26,6 +27,12 @@ typedef struct end {
     uint8_t payload[RMOBL_PACKET_CAPACITY];
     size_t payload_size;
 } end;
+
+/* Stamps for the keys stamped_network uses. */
+static const uint8_t stamps[ENDS][RMOBL_STAMP_SIZE] = {
+    {0xba, 0xa8, 0xc6, 0xaa, 0x7f, 0x07, 0x2f, 0xa1, 0x3e, 0xb8, 0x2e, 0x84, 0xca, 0x28},
+    {0x2d, 0xc6, 0xdd, 0xe0, 0x52, 0x39, 0x34, 0x8f, 0x46, 0x31, 0x68, 0x4a, 0xcc, 0xe4},
+    {0xc6, 0xce, 0x31, 0xdc, 0x31, 0x07, 0xad, 0x5a, 0x9a, 0x82, 0x22, 0x77, 0x65, 0x30}};
 
 static end ends[ENDS];
 static rnc_node *relay;
@@ -202,6 +209,72 @@ static void link_timeouts(void) {
     CHECK(seconds > 29 && seconds <= 31);
 }
 
+/* RNS 1.6.2 requires stamps of the announces and path requests it passes on. */
+static void stamped_network(void) {
+    enum { ALICE, BOB, CAROL };
+    uint8_t random_state = 101, material[RMOBL_STAMP_MATERIAL_SIZE], stamp[RMOBL_STAMP_SIZE];
+    rnc_identity transport;
+    rnc_stamp_policy policy;
+    memset(ends, 0, sizeof(ends));
+    CHECK(rnc_identity_generate(&transport, fixture_random, &random_state) == RNC_OK);
+    relay = rnc_node_new(&transport, 1, fixture_random, &random_state);
+    CHECK(relay != NULL && rnc_node_stamp_policy(relay, &policy) == RNC_OK);
+    policy.enforce_announces = 1;
+    CHECK(rnc_node_set_stamp_policy(relay, &policy) == RNC_OK);
+    for (int i = 0; i < ENDS; ++i) {
+        uint8_t key[RMOBL_PTT_KEY_SIZE];
+        for (int k = 0; k < RMOBL_PTT_KEY_SIZE; ++k) {
+            key[k] = (uint8_t)(i * RMOBL_PTT_KEY_SIZE + k);
+        }
+        CHECK(rnc_node_add_interface(relay, (uint32_t)i + 1, 10000000) == RNC_OK);
+        ends[i].ptt = rmobl_ptt_create(key, 0);
+        CHECK(ends[i].ptt != NULL);
+        CHECK(rmobl_ptt_destination(ends[i].ptt, ends[i].destination) == 1);
+    }
+
+    /* A search finds a stamp of the cost asked for, within its attempts. */
+    CHECK(rmobl_ptt_stamp_material(ends[ALICE].ptt, material) == 1);
+    CHECK(memcmp(material, ends[ALICE].destination, RMOBL_DESTINATION_SIZE) == 0);
+    CHECK(rmobl_stamp_find(material, 8.0, 0, stamp) == 1);
+    CHECK(rnc_netstamp_valid(material, sizeof(material), stamp, sizeof(stamp), 8.0) == 1);
+    CHECK(rmobl_stamp_find(material, RMOBL_STAMP_COST, 1, stamp) == 0);
+
+    /* A stamp that is too weak, or another's, is refused. */
+    CHECK(rmobl_ptt_set_stamp(ends[BOB].ptt, stamps[ALICE]) == 0);
+    for (int i = 0; i < ENDS; ++i) {
+        CHECK(rmobl_ptt_set_stamp(ends[i].ptt, stamps[i]) == 1);
+    }
+
+    /* Carol misses the announce, so must ask the network for a path. */
+    CHECK(rmobl_ptt_announce(ends[BOB].ptt, UNIX_SECONDS, now) == 1);
+    for (int i = 0; i < 300; ++i) { /* past the relay's rebroadcasts */
+        uint8_t data[RMOBL_PACKET_CAPACITY];
+        size_t size;
+        int type;
+        rnc_node_event event;
+        now += 100;
+        CHECK(rmobl_ptt_tick(ends[BOB].ptt, UNIX_SECONDS, now) == 1);
+        while ((type = rmobl_ptt_next(ends[BOB].ptt, data, sizeof(data), &size)) != RMOBL_PTT_NONE) {
+            CHECK(type == RMOBL_PTT_SEND);
+            to_relay(BOB + 1, data, size);
+        }
+        CHECK(rnc_node_tick(relay, UNIX_SECONDS, now) == RNC_OK);
+        while (rnc_node_poll(relay, &event) == RNC_OK) {
+        }
+    }
+    CHECK(rmobl_ptt_call(ends[CAROL].ptt, ends[BOB].destination, UNIX_SECONDS, now) == 0);
+    run(10000);
+    CHECK(rmobl_ptt_call(ends[CAROL].ptt, ends[BOB].destination, UNIX_SECONDS, now) == 1);
+    run(2000);
+    CHECK(ends[CAROL].linked == 1 && ends[BOB].incoming == 1);
+
+    for (int i = 0; i < ENDS; ++i) {
+        rmobl_ptt_free(ends[i].ptt);
+    }
+    rnc_node_free(relay);
+    rnc_identity_clear(&transport);
+}
+
 int main(void) {
     enum { ALICE, BOB, CAROL };
     uint8_t random_state = 7;
@@ -323,5 +396,6 @@ int main(void) {
     rnc_node_free(relay);
     rnc_identity_clear(&transport);
     link_timeouts();
+    stamped_network();
     return EXIT_SUCCESS;
 }
