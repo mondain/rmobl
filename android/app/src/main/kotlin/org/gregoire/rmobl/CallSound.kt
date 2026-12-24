@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -28,6 +29,7 @@ class CallSound(private val activity: Activity) {
     private val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val main = Handler(Looper.getMainLooper())
     private var proximity: PowerManager.WakeLock? = null
+    private var focus: AudioFocusRequest? = null
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var ringBack: ToneGenerator? = null
@@ -39,6 +41,7 @@ class CallSound(private val activity: Activity) {
 
     fun startCall() {
         inCall = true
+        takeFocus()
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         route()
     }
@@ -53,6 +56,7 @@ class CallSound(private val activity: Activity) {
         release()
         if (!inCall) return
         inCall = false
+        dropFocus()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             audio.clearCommunicationDevice()
         } else {
@@ -60,6 +64,38 @@ class CallSound(private val activity: Activity) {
             audio.isSpeakerphoneOn = false
         }
         audio.mode = AudioManager.MODE_NORMAL
+    }
+
+    /** Pauses other apps' music for as long as the call. */
+    private fun takeFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .build()
+                .also { audio.requestAudioFocus(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audio.requestAudioFocus(
+                null,
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            )
+        }
+    }
+
+    private fun dropFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focus?.let { audio.abandonAudioFocusRequest(it) }
+            focus = null
+        } else {
+            @Suppress("DEPRECATION")
+            audio.abandonAudioFocus(null)
+        }
     }
 
     /** Off the speaker, the system picks the earpiece or a connected headset. */

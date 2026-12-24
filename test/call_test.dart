@@ -337,6 +337,49 @@ void main() {
     session.disconnect();
   });
 
+  testWidgets('a peer that opens the link while being called gets the offer', (
+    tester,
+  ) async {
+    await connect();
+    await calls.start(peerHex);
+
+    harness.transport.deliver(incomingFrom(peer));
+
+    expect(sent(), containsAllInOrder([pttAccept, _offer]));
+    session.disconnect();
+  });
+
+  testWidgets('calling an unanswered caller keeps the link it opened', (
+    tester,
+  ) async {
+    await connect();
+    harness.transport.deliver(incomingFrom(peer));
+
+    await calls.start(peerHex);
+
+    expect(node().calls, isEmpty);
+    expect(sent(), containsAllInOrder([pttAccept, _offer]));
+    expect(session.linkedPeer, isNull);
+    session.disconnect();
+  });
+
+  testWidgets('a failed first attempt leaves the link a call', (tester) async {
+    await connect();
+    harness.transport.deliver(announceFrom(peer));
+    await calls.start(peerHex);
+
+    harness.transport.deliver(unlinked);
+    harness.transport.deliver(linked(peer));
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(calls.state, CallState.calling);
+    expect(sent(), contains(_offer));
+    expect(sent(), isNot(contains(pttAsk)));
+    expect(session.linkedPeer, isNull);
+    expect(session.inCall, isFalse);
+    session.disconnect();
+  });
+
   testWidgets('answer after the caller left does nothing', (tester) async {
     await ringing();
     harness.transport.deliver(unlinked);

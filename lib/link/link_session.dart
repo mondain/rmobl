@@ -515,6 +515,10 @@ class LinkSession extends ChangeNotifier {
     if (_approved.contains(peer) || _trusted.contains(peer)) {
       _target = peer;
       _open(node);
+      // The peer opened the link this side was after.
+      for (final feature in _features) {
+        feature.linked();
+      }
       return;
     }
     if (_declined.contains(peer)) {

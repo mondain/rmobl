@@ -381,7 +381,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
               ),
       ),
     );
-    if (!mounted || contact == null || !_session.isIdle) return;
+    if (!mounted || contact == null || !_session.isIdle || _inCall) return;
     _destination.text = contact.destination;
     _chooseDestination(contact.destination);
   }
@@ -399,7 +399,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         ),
       ),
     );
-    if (!mounted || contact == null || !_session.isIdle) return;
+    if (!mounted || contact == null || !_session.isIdle || _inCall) return;
     _destination.text = contact.destination;
     _chooseDestination(contact.destination);
   }
@@ -551,7 +551,34 @@ class _VoiceScreenState extends State<VoiceScreen> {
               !(ptt.overRadio && ptt.radioVoice == null) &&
               !ptt.receiving;
 
+    // In a call this stays at the bottom of the screen, wherever it is scrolled.
+    final callPanel = calls == null
+        ? null
+        : CallPanel(
+            calls: calls,
+            name: _names[calls.peer] ?? calls.peer,
+            onStart:
+                ptt!.state == PttState.connected &&
+                    !ptt.overRadio &&
+                    _session.hasDestination &&
+                    ptt.destination != _destination.text.trim().toLowerCase()
+                ? _startCall
+                : null,
+            onAnswer: () => unawaited(_answer()),
+          );
+
     return Scaffold(
+      bottomNavigationBar: inCall
+          ? Material(
+              elevation: 3,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: callPanel,
+                ),
+              ),
+            )
+          : null,
       appBar: AppBar(
         title: const Text('RMobl'),
         actions: [
@@ -681,20 +708,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (calls != null && (isCall || inCall))
-                    CallPanel(
-                      calls: calls,
-                      name: _names[calls.peer] ?? calls.peer,
-                      onStart:
-                          ptt!.state == PttState.connected &&
-                              !ptt.overRadio &&
-                              _session.hasDestination &&
-                              ptt.destination !=
-                                  _destination.text.trim().toLowerCase()
-                          ? _startCall
-                          : null,
-                      onAnswer: () => unawaited(_answer()),
-                    )
+                  if (inCall)
+                    const SizedBox.shrink()
+                  else if (isCall && callPanel != null)
+                    callPanel
                   else if (isCall)
                     FilledButton.icon(
                       onPressed: _session.isIdle

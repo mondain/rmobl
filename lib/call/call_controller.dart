@@ -112,6 +112,8 @@ class CallController implements LinkFeature {
     if (_session.linkPeer != null && _session.linkPeer != target) {
       _session.endLink();
     }
+    // A caller not yet answered is let in: a second link would replace theirs.
+    if (_session.caller == target) _session.accept(target);
     _enter(CallState.calling, target);
     _session.claimLink(this);
     if (_session.linkPeer == target &&
@@ -217,6 +219,7 @@ class CallController implements LinkFeature {
   void linked() {
     if (_state != CallState.calling || _session.linkPeer != _peer) return;
     _linked = true;
+    _session.claimLink(this);
     _send(const CallOffer());
   }
 
@@ -255,7 +258,9 @@ class CallController implements LinkFeature {
     // Before the link is up, another attempt may still make it.
     final waiting =
         _state == CallState.idle || (_state == CallState.calling && !_linked);
-    if (!waiting) _end(_ended, closeLink: false);
+    if (!waiting) return _end(_ended, closeLink: false);
+    // The session forgets the claim with the link; the call still has it.
+    if (_state == CallState.calling) _session.claimLink(this);
   }
 
   @override

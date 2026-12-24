@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rmobl/contacts/contact.dart';
 import 'package:rmobl/main.dart';
 import 'package:rmobl/ptt/ptt_connection.dart';
 
@@ -210,6 +211,42 @@ void main() {
       tester.widget<ListTile>(find.widgetWithText(ListTile, peerHex)).onTap,
       isNull,
     );
+    await disconnect(tester);
+  });
+
+  testWidgets('choosing a contact does not end a ringing call', (tester) async {
+    await open(tester);
+    await switchTo(tester, 'Push to talk');
+    await connect(tester);
+    contacts.contacts = [
+      Contact(name: 'Bea', destination: '00112233445566778899aabbccddeeff'),
+    ];
+    await tester.tap(find.byTooltip('Contacts'));
+    await tester.pumpAndSettle();
+
+    await incoming(tester);
+    await tester.tap(find.text('Bea'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Answer'), findsOneWidget);
+    expect(harness.node.calls, isEmpty);
+    await disconnect(tester);
+  });
+
+  testWidgets('an incoming call can be answered on a small screen', (
+    tester,
+  ) async {
+    await open(tester);
+    await connect(tester);
+    tester.view.physicalSize = const Size(400, 500);
+    await tester.pump();
+
+    await incoming(tester);
+
+    expect(find.text('Answer').hitTestable(), findsOneWidget);
+    expect(find.text('Decline').hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(800, 2000);
+    await tester.pump();
     await disconnect(tester);
   });
 
