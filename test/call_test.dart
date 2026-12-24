@@ -79,13 +79,16 @@ void main() {
     await calls.answer();
     await tester.pump();
     harness.audio.speak(5);
-    deliver([_audio, 0, 0, 7]);
+    for (var i = 0; i < 3; i++) {
+      deliver([_audio, 0, i, 7 + i]);
+    }
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(calls.state, CallState.active);
     expect(sent(), containsAllInOrder([_answer, _audio]));
     expect(node().payloads.last, [_audio, 0, 0, 5]);
-    expect(harness.audio.heard, contains(7));
+    // In order, then concealment for what never came.
+    expect(harness.audio.heard.take(4), [7, 8, 9, -1]);
     expect(device().log, ['ring', 'stopRinging', 'startCall']);
     session.disconnect();
   });

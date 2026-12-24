@@ -7,6 +7,7 @@ import '../audio/voice_codec.dart';
 import '../link/link_feature.dart';
 import '../link/link_session.dart';
 import 'call_signaling.dart';
+import 'jitter_buffer.dart';
 
 enum CallState { idle, calling, ringingBack, ringingIn, active }
 
@@ -59,6 +60,8 @@ class CallController implements LinkFeature {
   int _sequence = 0;
   StreamSubscription<Int16List>? _capture;
   VoiceCodec? _codec;
+  JitterBuffer _received = JitterBuffer();
+  Timer? _playout;
 
   CallState get state => _state;
 
@@ -201,8 +204,8 @@ class CallController implements LinkFeature {
         }
       case CallDecline():
         if (_state != CallState.ringingIn) _end(_declined);
-      case CallAudioFrame(:final opus):
-        if (_state == CallState.active) _play(opus);
+      case CallAudioFrame(:final sequence, :final opus):
+        if (_state == CallState.active) _received.add(sequence, opus);
         return false;
       case CallStillThere():
         return false;
@@ -287,6 +290,11 @@ class CallController implements LinkFeature {
     _sinceAccept = null;
     _session.message = 'In a call';
     _session.notify();
+    _received = JitterBuffer();
+    _playout = Timer.periodic(
+      const Duration(milliseconds: 20),
+      (_) => _playFrame(),
+    );
     unawaited(_startAudio(call));
   }
 
@@ -314,11 +322,15 @@ class CallController implements LinkFeature {
     _sequence = (_sequence + 1) & 0xffff;
   }
 
-  void _play(Uint8List opus) {
+  void _playFrame() {
     final codec = _codec;
-    if (codec == null) return;
+    final frame = codec == null ? null : _received.next();
+    if (frame == null) return;
+    final packet = frame.packet;
     try {
-      _quietly(_audio.write(codec.decode(opus)));
+      _quietly(
+        _audio.write(packet == null ? codec!.conceal() : codec!.decode(packet)),
+      );
     } catch (_) {
       // A packet that does not decode is dropped.
     }
@@ -332,6 +344,8 @@ class CallController implements LinkFeature {
     _state = CallState.idle;
     _peer = null;
     _stopRinging();
+    _playout?.cancel();
+    _playout = null;
     final capture = _capture;
     _capture = null;
     if (capture != null) _quietly(capture.cancel());
