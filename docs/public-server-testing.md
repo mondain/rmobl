@@ -10,11 +10,15 @@ On 24 December 2026 two Android phones on Wi-Fi called each other through
 in about 2 seconds, and speech was fine both ways by ear. The call ran about
 four minutes, then **Hang up** and **Disconnect from server** worked.
 
+Push to talk was tried next through the same server, holding the button for
+about 12 seconds on each phone. The other showed **Receiving**, and speech
+sounded fine by ear.
+
 | Test | Status |
 | --- | --- |
 | 1. Same server, both on Wi-Fi: listing and a call one way | Passed |
 | 1. **Mute**, **Speaker**, **Decline** and a call the other way | Not tried |
-| 1. Push to talk | Not tried |
+| 1. Push to talk, both directions | Passed |
 | 2. One phone on mobile data | Not tried |
 | 3. Two different servers | Not tried |
 | 4. Android and iPhone | Not tried |
@@ -129,3 +133,4 @@ adb -s <device-id> logcat --pid=$(adb -s <device-id> shell pidof org.gregoire.rm
 | Date | Test | Devices and networks | Server(s) | Listed after | Call | Push to talk | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-24 | 1, Pixel calls Moto | Pixel 10 Pro XL and moto g power (2026), Wi-Fi | `107.172.20.201:4242` | under 15 s | Rang in about 2 s; ran about 4 min, hung up cleanly | Not tried | Speech fine both ways, by ear |
+| 2026-12-24 | 1, push to talk | Pixel 10 Pro XL and moto g power (2026), Wi-Fi | `107.172.20.201:4242` | Listed before linking | Not part of this run | Both directions, about 12 s each | Speech fine by ear |

@@ -36,8 +36,8 @@ minutes between a Pixel 10 Pro XL and the moto connected, carried data both ways
 and hung up cleanly on both; nobody listened to its audio.
 
 The same two phones then called each other through a public server across the
-internet, both on Wi-Fi, with speech fine in both directions by ear. Push-to-talk
-through a public server, mobile data and two different servers have not been
+internet, both on Wi-Fi, and used push-to-talk through it, with speech fine in
+both directions by ear. Mobile data and two different servers have not been
 tried. See [testing through a public server](docs/public-server-testing.md).
 
 The web app at <https://mondain.github.io/rmobl/> is built from the latest
