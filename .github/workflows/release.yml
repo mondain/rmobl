@@ -42,7 +42,7 @@ jobs:
           tool/build_web_native.sh
       - run: flutter build web --wasm --no-web-resources-cdn
       # Built and tested by the CI job above.
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: rmobl-linux-x64
           path: linux-package
