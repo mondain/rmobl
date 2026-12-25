@@ -46,10 +46,10 @@ tried. See [testing through a public server](docs/public-server-testing.md).
 
 The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
-the device tests, and calls arrived in v0.4.0. The
+the device tests, calls arrived in v0.4.0 and the Linux build in v0.5.0. The
 [privacy policy](https://mondain.github.io/rmobl/privacy.html) is published with
-the web app. Releases do not include Android or iOS packages, so build
-those from source.
+the web app. Releases do not include Android, iOS or Linux packages, so
+build those from source.
 
 - [Push-to-talk](#push-to-talk)
 - [Over an RNode radio](#over-an-rnode-radio)
@@ -665,8 +665,8 @@ To release, merge the version change into `main`, then tag that commit with
 `v` followed by the version without the build number:
 
 ```sh
-git tag -a v0.4.0 -m "RMobl 0.4.0"
-git push origin v0.4.0
+git tag -a v0.5.0 -m "RMobl 0.5.0"
+git push origin v0.5.0
 ```
 
 Pushing the tag is the release: there is no draft or approval step. The
@@ -677,7 +677,7 @@ published. Edit the release afterwards to add notes to the generated list.
 
 A version with a suffix, such as `0.3.0-rc.1`, is published as a prerelease
 and not deployed. Android and iOS packages are not attached because release
-signing is not set up. To redeploy a release, run the **Pages** workflow from
+signing is not set up, and no Linux package is built for releases. To redeploy a release, run the **Pages** workflow from
 its tag.
 
 ## License
