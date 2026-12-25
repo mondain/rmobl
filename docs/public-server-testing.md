@@ -14,6 +14,12 @@ Push to talk was tried next through the same server, holding the button for
 about 12 seconds on each phone. The other showed **Receiving**, and speech
 sounded fine by ear.
 
+An iPhone then called the Pixel through the same server, and speech was heard
+in both directions. The call showed **Ringing** on the iPhone about 15 seconds
+after **Start call**, and ended after 1 minute 46 seconds, sooner than planned.
+The cause is not known. A second call the same way ran the planned 4 minutes,
+until the test on the iPhone hung up.
+
 | Test | Status |
 | --- | --- |
 | 1. Same server, both on Wi-Fi: listing and a call one way | Passed |
@@ -21,7 +27,8 @@ sounded fine by ear.
 | 1. Push to talk, both directions | Passed |
 | 2. One phone on mobile data | Not tried |
 | 3. Two different servers | Not tried |
-| 4. Android and iPhone | Not tried |
+| 4. Android and iPhone: a call from the iPhone | Passed |
+| 4. Android and iPhone: a call to the iPhone, push to talk | Not tried |
 
 ## Before you start
 
@@ -134,3 +141,5 @@ adb -s <device-id> logcat --pid=$(adb -s <device-id> shell pidof org.gregoire.rm
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-24 | 1, Pixel calls Moto | Pixel 10 Pro XL and moto g power (2026), Wi-Fi | `107.172.20.201:4242` | under 15 s | Rang in about 2 s; ran about 4 min, hung up cleanly | Not tried | Speech fine both ways, by ear |
 | 2026-12-24 | 1, push to talk | Pixel 10 Pro XL and moto g power (2026), Wi-Fi | `107.172.20.201:4242` | Listed before linking | Not part of this run | Both directions, about 12 s each | Speech fine by ear |
+| 2026-12-24 | 4, iPhone calls Pixel | iPhone and Pixel 10 Pro XL, Wi-Fi | `107.172.20.201:4242` | at once | Rang after about 15 s; ended at 1 min 46 s, cause unknown | Not tried | Speech heard both ways |
+| 2026-12-24 | 4, iPhone calls Pixel, rerun | iPhone and Pixel 10 Pro XL, Wi-Fi | `107.172.20.201:4242` | at once | Ran 4 min, hung up from the iPhone | Not tried | Three short playback underruns in the Pixel log |
