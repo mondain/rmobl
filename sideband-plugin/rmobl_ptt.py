@@ -5,6 +5,10 @@
 # RMobl repository is MIT licensed.
 
 import base64
+import os
+import queue
+import threading
+import time
 
 import RNS
 
@@ -357,3 +361,203 @@ class Session:
         self.answered.clear()
         self.message = ""
         self._changed()
+
+
+def load_identity(folder):
+    """The plugin's own identity, made on first use."""
+    path = os.path.join(folder, "identity")
+    identity = RNS.Identity.from_file(path) if os.path.exists(path) else None
+    if identity is None:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        identity = RNS.Identity()
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+        identity.to_file(path)
+    return identity
+
+
+TICK = 0.25
+
+
+class RnsNet:
+    """What the session needs of Reticulum: announces, messages and one link.
+
+    Reticulum calls back on threads of its own, some while it holds locks, so
+    what it reports is queued and handed to the session by one thread, which
+    holds the session's lock and also ticks it.
+    """
+
+    aspect_filter = "rmobl.ptt"
+    receive_path_responses = True
+
+    def __init__(self, identity):
+        self.identity = identity
+        self.inbound = RNS.Destination(
+            identity, RNS.Destination.IN, RNS.Destination.SINGLE, APP, ASPECT
+        )
+        self.destination = self.inbound.hash
+        # RMobl does not stamp its link requests, which Reticulum 1.6 asks for
+        # unless a destination says otherwise. Without this it cannot call.
+        self.inbound.set_link_cost(0)
+        self.inbound.accepts_links(False)
+        self.inbound.set_packet_callback(self._message)
+        self.inbound.set_link_established_callback(
+            lambda link: self.work.put((self._accepted, link))
+        )
+        self.session = None
+        self.accepting = False
+        self.link = None
+        self.sent_stamp = 0
+        self.stamps = {}
+        self.work = queue.Queue()
+        self.thread = None
+
+    def bind(self, session, lock):
+        self.session, self.lock = session, lock
+        RNS.Transport.register_announce_handler(self)
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        RNS.Transport.deregister_announce_handler(self)
+        self.work.put(None)
+        if self.thread:
+            self.thread.join(5)
+        self.hang_up()
+        RNS.Transport.deregister_destination(self.inbound)
+
+    def _run(self):
+        next_tick = time.monotonic()
+        while True:
+            try:
+                item = self.work.get(timeout=max(0, next_tick - time.monotonic()))
+                if item is None:
+                    return
+            except queue.Empty:
+                item = None
+            try:
+                with self.lock:
+                    if item:
+                        item[0](*item[1:])
+                    if time.monotonic() >= next_tick:
+                        next_tick = time.monotonic() + TICK
+                        self.session.tick()
+            except Exception as error:
+                RNS.log(f"RMobl PTT: {error}", RNS.LOG_ERROR)
+
+    # What the session asks for.
+
+    def announce(self):
+        self.inbound.announce()
+
+    def accept_links(self, flag):
+        self.accepting = flag
+        self._offer()
+
+    def tell(self, peer, kind):
+        identity = self._recall(peer)
+        if identity is None:
+            return
+        outbound = RNS.Destination(
+            identity, RNS.Destination.OUT, RNS.Destination.SINGLE, APP, ASPECT
+        )
+        self.sent_stamp = max(int(time.time() * 1000), self.sent_stamp + 1)
+        message = presence_pack(self.identity, peer, self.sent_stamp, kind)
+        RNS.Packet(outbound, message, create_receipt=False).send()
+
+    def call(self, peer):
+        self.hang_up()
+        identity = self._recall(peer)
+        if identity is None or not RNS.Transport.has_path(peer):
+            RNS.Transport.request_path(peer)
+            return False
+        outbound = RNS.Destination(
+            identity, RNS.Destination.OUT, RNS.Destination.SINGLE, APP, ASPECT
+        )
+        self.link = RNS.Link(
+            outbound,
+            established_callback=lambda link: self.work.put((self._answered, link, peer)),
+            closed_callback=lambda link: self.work.put((self._closed, link)),
+        )
+        self._offer()
+        return True
+
+    def hang_up(self):
+        link, self.link = self.link, None
+        if link is not None:
+            link.teardown()
+        self._offer()
+
+    def send(self, payload):
+        if self.link is not None and self.link.status == RNS.Link.ACTIVE:
+            RNS.Packet(self.link, payload, create_receipt=False).send()
+
+    # One link at a time: while there is one, requests go unanswered.
+    def _offer(self):
+        self.inbound.accepts_links(self.accepting and self.link is None)
+
+    def _recall(self, peer):
+        identity = RNS.Identity.recall(peer)
+        if identity is None:
+            RNS.Transport.request_path(peer)
+        return identity
+
+    # What Reticulum reports.
+
+    def received_announce(self, destination_hash, announced_identity, app_data):
+        if destination_hash != self.destination:
+            self.work.put((self._announced, destination_hash))
+
+    def _announced(self, peer):
+        self.session.peer_announced(peer)
+
+    def _message(self, data, packet):
+        self.work.put((self._presence, data))
+
+    def _presence(self, data):
+        heard = presence_unpack(self.destination, data)
+        if heard is None:
+            return
+        peer, stamp, kind = heard
+        if stamp <= self.stamps.get(peer, 0):
+            return
+        self.stamps[peer] = stamp
+        # So that this peer can be answered and called.
+        if kind == HERE and not RNS.Transport.has_path(peer):
+            RNS.Transport.request_path(peer)
+        self.session.presence(peer, kind)
+
+    def _accepted(self, link):
+        if self.link is not None or not self.accepting:
+            link.teardown()
+            return
+        self.link = link
+        self._offer()
+        link.set_link_closed_callback(lambda link: self.work.put((self._closed, link)))
+        link.set_packet_callback(
+            lambda data, packet: self.work.put((self._payload, link, data))
+        )
+        link.set_remote_identified_callback(
+            lambda link, identity: self.work.put((self._identified, link, identity))
+        )
+
+    def _identified(self, link, identity):
+        if link is self.link:
+            self.session.incoming(RNS.Destination.hash(identity, APP, ASPECT))
+
+    def _answered(self, link, peer):
+        if link is self.link:
+            link.set_packet_callback(
+                lambda data, packet: self.work.put((self._payload, link, data))
+            )
+            link.identify(self.identity)
+            self.session.linked(peer)
+
+    def _payload(self, link, data):
+        if link is self.link:
+            self.session.payload(data)
+
+    def _closed(self, link):
+        if link is self.link:
+            self.link = None
+            self._offer()
+            self.session.unlinked()

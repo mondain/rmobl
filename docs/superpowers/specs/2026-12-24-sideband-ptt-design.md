@@ -97,7 +97,9 @@ request, mono, in 20 ms frames at 16 kb/s. A packet must fit in 399 bytes.
 This is what the plugin must do. It is defined by RMobl's `native/ptt_bridge.c`,
 `lib/link/link_session.dart` and `lib/ptt/push_to_talk.dart`.
 
-**Destination:** `rmobl.ptt`, single, inbound, on the plugin's own identity.
+**Destination:** `rmobl.ptt`, single, inbound, on the plugin's own identity,
+with its link request cost set to 0: Reticulum 1.6 otherwise ignores link
+requests without a stamp, and RMobl's carry none. Found by testing; my call.
 
 **Announces:** sent when the plugin becomes present. On hearing another
 `rmobl.ptt` announce, send that peer a *here* message, not again within 10 s.
@@ -179,12 +181,8 @@ folder, which is in shared storage there.
 
 ## Not yet known
 
-- Whether Sideband's Reticulum puts a network stamp on the plugin's announces.
-  Reticulum 1.6.2 for Python does so itself; what Sideband's Android build
-  carries is not checked.
-  Nodes running Reticulum 1.6.2 drop announces without one. Step 1 settles it.
-  If it does not, work continues against a node that does not enforce stamps,
-  and we stop to decide what to do before any public use (my call).
+- How long Sideband's Reticulum takes to stamp the plugin's announces on a
+  phone. It sends the first announce only once the stamp is found.
 - Whether the plugin can find Reticulum's storage directory on Android.
 - How long Android keeps the page and Sideband's service running, and what
   happens with the screen locked.

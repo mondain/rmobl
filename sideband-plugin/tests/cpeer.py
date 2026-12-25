@@ -16,6 +16,9 @@ def load(path):
     signatures = {
         "rmobl_ptt_create": (ptr, [out, ctypes.c_uint32]),
         "rmobl_ptt_free": (None, [ptr]),
+        "rmobl_ptt_stamp_material": (ctypes.c_int, [ptr, out]),
+        "rmobl_stamp_find": (ctypes.c_int, [out, ctypes.c_double, ctypes.c_uint32, out]),
+        "rmobl_ptt_set_stamp": (ctypes.c_int, [ptr, out]),
         "rmobl_ptt_destination": (ctypes.c_int, [ptr, out]),
         "rmobl_ptt_announce": (ctypes.c_int, [ptr, u64, u64]),
         "rmobl_ptt_tell": (ctypes.c_int, [ptr, out, ctypes.c_int, u64, u64]),
@@ -48,6 +51,7 @@ class CPeer:
         out = ctypes.create_string_buffer(16)
         assert self.lib.rmobl_ptt_destination(self.node, out)
         self.destination = out.raw
+        self._stamp()
         self.decoder = self.lib.rmobl_hdlc_decoder_create()
         self.socket = socket.create_connection(("127.0.0.1", port), 5)
         self.socket.settimeout(0.05)
@@ -57,6 +61,14 @@ class CPeer:
         self.open = True
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
+
+    # As the app does: Reticulum 1.6.2 drops announces without a stamp.
+    def _stamp(self):
+        material = ctypes.create_string_buffer(90)
+        stamp = ctypes.create_string_buffer(14)
+        assert self.lib.rmobl_ptt_stamp_material(self.node, material)
+        assert self.lib.rmobl_stamp_find(material.raw, 25.0, 0xFFFFFFFF, stamp)
+        assert self.lib.rmobl_ptt_set_stamp(self.node, stamp.raw)
 
     def close(self):
         self.open = False
