@@ -5,7 +5,9 @@ with [Flutter](https://github.com/flutter/flutter). It has live push-to-talk
 and two-way calls between RMobl installs through a Reticulum node on TCP, both
 tried between Android and iOS devices.
 
-It is early software, and RMobl does not yet talk to Sideband or LXST.
+It is early software. RMobl does not speak LXST. A
+[Sideband plugin](docs/sideband-interop.md#push-to-talk-plugin) for
+push-to-talk with RMobl has been tried on a computer only.
 
 On Android it can also talk to another RMobl install
 [over an RNode radio](#over-an-rnode-radio). Voice over radio is new and has had

@@ -26,6 +26,23 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  sideband-plugin:
+    name: Sideband plugin tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build RMobl's protocol code to test against
+        run: |
+          cmake -S native -B build/host -DRMOBL_BUILD_HOST_PTT=ON \
+            -DRMOBL_BUILD_OPUS=OFF -DRMOBL_BUILD_CODEC2=OFF -DBUILD_TESTING=OFF
+          cmake --build build/host --target rmobl_ptt_host --parallel
+      - name: Test the plugin
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install rns==1.6.2 pytest==9.2.0
+          RMOBL_PTT_LIB="$PWD/build/host/librmobl_ptt_host.so" \
+            "$RUNNER_TEMP/venv/bin/pytest" sideband-plugin/tests
+
   native:
     name: Native tests
     runs-on: ubuntu-24.04

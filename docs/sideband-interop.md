@@ -10,16 +10,18 @@ transport and [libopus](https://github.com/xiph/opus) for raw audio packets.
 
 RMobl will not implement [LXST](https://github.com/markqvist/LXST), whose
 license (CC BY-NC-ND 4.0) allows no derivatives. Instead, a Sideband service
-plugin is to speak RMobl's own protocol, starting with live push-to-talk.
-Sideband is licensed CC BY-NC-SA 4.0, so the plugin is to be kept apart from
-RMobl's MIT code. This has not been checked by a lawyer.
+plugin speaks RMobl's own protocol, starting with live push-to-talk. Sideband
+is licensed CC BY-NC-SA 4.0, so the plugin takes that license and is kept in
+`sideband-plugin/`, apart from RMobl's MIT code. This has not been checked by a
+lawyer.
 
 ## Where this stands
 
-No voice interoperability exists yet. RMobl's live push-to-talk works between
-RMobl installs only: it uses its own destination name, `rmobl.ptt`, and its
-own link signaling, caller approval and presence messages. None of it is based
-on observed Sideband or LXST behavior.
+The [plugin](#push-to-talk-plugin) has been tried on a computer, not yet with a
+phone. It uses RMobl's own destination name, `rmobl.ptt`, link signaling,
+caller approval and presence messages. None of that is based on observed
+Sideband or LXST behavior, and a Sideband user without the plugin cannot be
+reached.
 
 What does carry over is the identity. RMobl can import the Reticulum identity
 from a Sideband backup, and shows its LXMF address for checking.
@@ -37,7 +39,8 @@ One exception: the example service plugin,
 24 December 2026 for the plugin interface, which is not otherwise documented.
 It gives a subclass of `SidebandServicePlugin` with `service_name`, `start` and
 `stop`, named by `plugin_class`.
-[LXST project status and license](https://github.com/markqvist/LXST#project-status--license)
+See the
+[LXST project status and license](https://github.com/markqvist/LXST#project-status--license).
 
 ## Evidence so far
 
@@ -49,7 +52,9 @@ It gives a subclass of `SidebandServicePlugin` with `service_name`, `start` and
 | iOS | The app links the libraries statically. Push-to-talk between Android and iOS devices through a Reticulum node reached over Wi-Fi worked in a hand test. |
 | RMobl to RMobl push-to-talk on Android phones | Worked in a hand test on a Pixel 10 Pro XL (Android 17) and a Pixel 4 XL (Android 13), with `rnsd` reached over USB. |
 | Sideband identity backup | Imported; see below. |
-| Live Sideband calls or push-to-talk | Pending. No stock peer has been observed. |
+| Push-to-talk plugin in Sideband on a computer | Worked against RMobl's protocol code; see below. |
+| Push-to-talk plugin with RMobl on a phone, or in Sideband on Android | Not yet tried. |
+| Sideband's own calls and push-to-talk | Not pursued; they use LXST. |
 
 - `reticulum_smoke` checks a known hash through the linked Reticulum-C SDK.
 - `opus_smoke` covers mono 20 ms encode/decode for both profiles,
@@ -62,10 +67,6 @@ It gives a subclass of `SidebandServicePlugin` with `service_name`, `start` and
 In addition, `ptt_smoke` joins three push-to-talk instances through a relay
 and covers links, payloads and presence messages. It tests RMobl's own
 protocol, not interoperability.
-
-LXST destination and call setup, media framing, and half-duplex floor
-control still need evidence from a stock peer. Full-duplex call audio in the
-app is also pending.
 
 ### Sideband identity backup
 
@@ -120,6 +121,41 @@ and only passes packets between the page and Reticulum. Not yet tried: the
 screen locked, the service left running for a long time, a browser other than
 Chrome, and this way on desktop. A real plugin must also stop other apps on
 the device from using the page.
+
+## Push-to-talk plugin
+
+`sideband-plugin/rmobl_ptt.py` is a single file; its first lines say how to
+install it. It serves the talk page on `127.0.0.1:8765`, at an address holding
+a secret. You can be reached only while the page is open.
+
+Two things differ from a stock Reticulum destination or were learned by testing:
+
+- Reticulum 1.6 ignores link requests without a network stamp unless a
+  destination says otherwise, and RMobl sends none. The plugin sets its own
+  destination's link request cost to 0.
+- Reticulum 1.6.2 drops announces without a stamp even when its configuration
+  sets `enforce_stamps = No`. RMobl's app stamps its announces.
+
+On 24 December 2026, on Linux, with the plugin loaded in Sideband 2.3.2, the
+page in headless Chrome 159 with a made-up microphone, and RMobl's
+`native/ptt_bridge.c` as the other side over TCP: the two found each other, the
+call was accepted on the page, 126 packets went each way, the microphone was
+open only while the button was held, and RMobl's codec decoded every packet to
+a 20 ms frame. Sideband shows the page's address in its log only when run with
+`-v`.
+
+Not yet tried: a phone running RMobl, Sideband on Android, a public server,
+anyone listening to the audio, and browsers other than Chrome.
+
+The tests are in `sideband-plugin/tests`:
+
+```sh
+cmake -S native -B build/host -DRMOBL_BUILD_HOST_PTT=ON \
+  -DRMOBL_BUILD_OPUS=OFF -DRMOBL_BUILD_CODEC2=OFF -DBUILD_TESTING=OFF
+cmake --build build/host --target rmobl_ptt_host
+pip install rns==1.6.2 pytest
+RMOBL_PTT_LIB=$PWD/build/host/librmobl_ptt_host.so pytest sideband-plugin/tests
+```
 
 ## Compatibility acceptance
 

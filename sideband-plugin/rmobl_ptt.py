@@ -1,6 +1,12 @@
 # RMobl push-to-talk for Sideband. A service plugin that speaks RMobl's own
 # push-to-talk protocol over Reticulum and serves a page to talk from.
 #
+# To use it: copy this one file into Sideband's plugin folder, enable service
+# plugins and choose that folder in Sideband's settings, then restart Sideband
+# (on Android, Force stop it). The talk page opens in the browser; on Android,
+# tap the notification. The other side is a stock RMobl connected to the same
+# Reticulum network. See docs/sideband-interop.md for what has been tried.
+#
 # Licensed under CC BY-NC-SA 4.0; see LICENSE beside this file. The rest of the
 # RMobl repository is MIT licensed.
 
@@ -768,6 +774,7 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RMobl push-to-talk</title>
+<link rel="icon" href="data:,">
 <style>
   body { font-family: sans-serif; max-width: 30em; margin: 0 auto; padding: 1em;
          background: #fff; color: #111; }
