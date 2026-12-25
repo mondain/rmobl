@@ -1,10 +1,18 @@
 # Sideband voice interoperability
 
-RMobl’s first interoperability target is stock [Sideband](https://github.com/markqvist/Sideband) 2.0.1. That
-release advertises full-duplex [LXST](https://github.com/markqvist/LXST) telephony and direct half-duplex
-push-to-talk. RMobl uses [Reticulum-C](https://github.com/mondain/reticulum-c) for the underlying transport and
-[libopus](https://github.com/xiph/opus) for raw audio packets.
-[Sideband 2.0.1 release notes](https://github.com/markqvist/Sideband/releases/tag/2.0.1)
+RMobl’s interoperability target is current
+[Sideband](https://github.com/markqvist/Sideband), 2.3.2 at the time of writing.
+Older releases are not a goal. RMobl uses
+[Reticulum-C](https://github.com/mondain/reticulum-c) for the underlying
+transport and [libopus](https://github.com/xiph/opus) for raw audio packets.
+
+## Direction
+
+RMobl will not implement [LXST](https://github.com/markqvist/LXST), whose
+license (CC BY-NC-ND 4.0) allows no derivatives. Instead, a Sideband service
+plugin is to speak RMobl's own protocol, starting with live push-to-talk.
+Sideband is licensed CC BY-NC-SA 4.0, so the plugin is to be kept apart from
+RMobl's MIT code. This has not been checked by a lawyer.
 
 ## Where this stands
 
@@ -16,9 +24,6 @@ on observed Sideband or LXST behavior.
 What does carry over is the identity. RMobl can import the Reticulum identity
 from a Sideband backup, and shows its LXMF address for checking.
 
-The phone used for the observations below runs Sideband 2.3.0, newer than the
-2.0.1 target. Choose which release to target before collecting call evidence.
-
 ## Implementation inputs
 
 Use public protocol descriptions, endpoint observations from stock
@@ -26,6 +31,12 @@ installations under our control, and independently generated test
 fixtures. For each wire behavior, record the source or observation,
 peer version, setup, input, and reproducible result. Keep Sideband
 and LXST implementation source out of the adapter’s inputs.
+
+One exception: the example service plugin,
+`docs/example_plugins/service.py` in the Sideband repository, was read on
+24 December 2026 for the plugin interface, which is not otherwise documented.
+It gives a subclass of `SidebandServicePlugin` with `service_name`, `start` and
+`stop`, named by `plugin_class`.
 [LXST project status and license](https://github.com/markqvist/LXST#project-status--license)
 
 ## Evidence so far
@@ -70,20 +81,56 @@ app is also pending.
 - Fixture: `test/fixtures/sideband_backup.tar.gz` was written with Python's
   `tarfile` using that layout and a made-up key.
 
+## Plugin audio probe
+
+A throwaway service plugin recorded three seconds, played them back and logged
+the result.
+
+| Sideband | Platform | Result |
+| --- | --- | --- |
+| 2.3.2 from PyPI, daemon mode | Linux, PipeWire through `libpulse-simple` | Loaded, recorded and played without error. Playback not judged by ear. |
+| 2.3.0 on a Pixel 10 Pro XL | Android, through `pyjnius`, `AudioRecord` and `AudioTrack` | Loaded in the background service, recorded (peak 3334 of 32767) and played without error. Playback not judged by ear. |
+
+On Android:
+
+- Sideband needs microphone permission, granted in Android's settings, and
+  access to the folder holding the plugin.
+- Service plugins load in Sideband's background service. Swiping the app away
+  does not restart that service; **Force stop** does.
+- Plugin log lines appear in `logcat` under the `sidebandservice` tag.
+- Recording was tried with Sideband just opened, not from the background or
+  with the screen locked.
+
+## Press-to-talk button probes
+
+No plugin API for audio or for adding controls is documented, so each way was
+tried with a throwaway service plugin on 24 December 2026.
+
+| Way | Where | Result |
+| --- | --- | --- |
+| Kivy button added to Sideband's window | Linux, 2.3.2 | Worked. Press and release both arrived. Run on a virtual display. |
+| Button inside Sideband's screens | Android | Not possible as far as seen: the service plugin loaded only in the background service, not in the process that draws the screen. |
+| Floating button over other apps | Android | Not possible: Sideband does not request the overlay permission. |
+| Notification button | Android, 2.3.0 | The notification appeared, but its tap could not reach the plugin: `org.kivy.android.GenericBroadcastReceiver` is missing from the build. |
+| Web page on `127.0.0.1`, plugin records | Android, 2.3.0 | Press and release arrived, but Android silenced the microphone with Sideband off screen. |
+| Web page on `127.0.0.1`, browser records and plays | Android, 2.3.0, Chrome | Worked: 296 Opus packets encoded in the browser, passed through the plugin and decoded again; microphone peak 20154 of 32767. |
+
+With the browser doing the audio, the plugin needs no microphone permission
+and only passes packets between the page and Reticulum. Not yet tried: the
+screen locked, the service left running for a long time, a browser other than
+Chrome, and this way on desktop. A real plugin must also stop other apps on
+the device from using the page.
+
 ## Compatibility acceptance
 
-Use a private test network with fresh identities and a stock Sideband
-2.0.1 peer. Record the platform, release asset, and Reticulum interface
-configuration with each result. Start with a local TCP link so radio
-airtime and loss do not obscure differences in call behavior.
+Use a private test network with fresh identities and current Sideband. Record
+the platform, version, and Reticulum interface configuration with each result.
+Start with a local TCP link so radio airtime and loss do not obscure
+differences in behavior.
 
-1. Start a call from RMobl, answer in Sideband, and check that known
-   speech plays intelligibly in both directions. Hang up in Sideband
-   and verify both peers release the session.
-2. Start a call from Sideband and repeat with RMobl answering and
-   hanging up. Check decline and unanswered-call cleanup as well.
-3. Establish a half-duplex call. Hold and release Push to Talk in both
-   apps and verify the other peer can take the floor. Try overlapping
-   presses and confirm the session returns to a usable state.
+1. Hold and release push-to-talk in RMobl and check that speech plays
+   intelligibly on the Sideband side.
+2. Talk from the Sideband side and check that it plays in RMobl.
+3. Try overlapping presses and confirm the session returns to a usable state.
 
-Compatibility remains unverified until the tests run with the stock peer.
+Compatibility remains unverified until these tests run.
