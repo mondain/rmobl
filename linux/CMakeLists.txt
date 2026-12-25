@@ -57,6 +57,9 @@ pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 # The PulseAudio engine behind the audio channels.
 add_subdirectory("audio")
 
+# USB serial, for RNode radios.
+add_subdirectory("serial")
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 

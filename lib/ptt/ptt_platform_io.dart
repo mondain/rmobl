@@ -50,7 +50,7 @@ PttSession Function()? createPtt() {
 
 /// iOS offers apps no USB serial devices.
 SerialDevices? createSerialDevices() =>
-    Platform.isAndroid && hasNativeLibraries ? const ChannelUsbSerial() : null;
+    Platform.isAndroid || Platform.isLinux ? const ChannelUsbSerial() : null;
 
 SerialDevices? createBluetoothDevices() => Platform.isAndroid || Platform.isIOS
     ? ChannelBleSerial(ios: Platform.isIOS)

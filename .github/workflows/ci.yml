@@ -101,6 +101,9 @@ jobs:
       - name: Test the audio engine and run the device tests
         run: |
           pulseaudio --start --exit-idle-time=-1
+          cmake -S linux/serial -B build/linux-serial
+          cmake --build build/linux-serial
+          ctest --test-dir build/linux-serial --output-on-failure
           tool/test_linux_audio.sh
           pactl load-module module-null-sink sink_name=ci
           export PULSE_SINK=ci PULSE_SOURCE=ci.monitor

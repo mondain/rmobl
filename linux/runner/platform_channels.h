@@ -4,8 +4,8 @@
 #include <flutter_linux/flutter_linux.h>
 #include <gtk/gtk.h>
 
-// The channels VoiceAudio.kt and IdentityStore.kt serve on Android: audio, and
-// the file chooser for importing an identity. Linux keeps the identity itself
+// The channels VoiceAudio.kt, UsbSerial.kt and IdentityStore.kt serve on
+// Android: audio, USB serial, and the file chooser for importing an identity. Linux keeps the identity itself
 // in Dart.
 typedef struct _PlatformChannels PlatformChannels;
 
