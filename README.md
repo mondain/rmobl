@@ -412,8 +412,8 @@ when the destination belongs to one. Use a contact's menu to edit or delete
 it.
 
 **Appearance** chooses System, Light, or Dark. **About RMobl** shows the
-version, the open-source licenses, and on Android and iOS whether the native
-Reticulum-C and Opus libraries work on the device.
+version, the open-source licenses, and on Android, iOS and Linux whether the
+native libraries work on the device.
 
 **Call** and **Push to talk** on the web are demonstrations: they use no
 microphone, playback, or network.
@@ -478,9 +478,8 @@ What to know about the package:
 - It is an archive, not an installer: it adds no menu entry and does not update
   itself.
 - It includes Codec2, which is under the LGPL 2.1, as a separate library,
-  `lib/librmobl_codec2.so`, that can be replaced. The license is included; the
-  source is not, but is version 1.2.0 from
-  <https://github.com/drowe67/codec2>, built by `native/CMakeLists.txt`.
+  `lib/librmobl_codec2.so`, that can be replaced. The license is included, and
+  the release carries its source as `codec2-1.2.0-source.tar.gz`.
 
 To build it yourself:
 
@@ -702,7 +701,7 @@ git push origin v0.5.0
 Pushing the tag is the release: there is no draft or approval step. The
 release workflow checks that the tag matches `pubspec.yaml`, runs the CI
 tests, publishes a GitHub release with the web build and the Linux package
-attached, and deploys the web build to <https://mondain.github.io/rmobl/>. If a
+attached, with the Codec2 source, and deploys the web build to <https://mondain.github.io/rmobl/>. If a
 check fails, nothing is published. Edit the release afterwards to add notes to
 the generated list.
 
@@ -717,4 +716,15 @@ system it runs on.
 
 ## License
 
-[MIT](LICENSE). **About RMobl** lists the licenses of the bundled libraries.
+[MIT](LICENSE). **About RMobl** lists the licenses of the bundled libraries,
+under **View licenses**. Two kinds ask for more than their text:
+
+- **Codec2** is under the LGPL 2.1. It is built as its own library, and releases
+  that include it compiled carry its source.
+- **`bluez` and `dbus`**, the Dart packages behind Bluetooth on Linux, are under
+  the Mozilla Public License 2.0 and used unmodified. **About RMobl** says where
+  to get their source. Their versions are written in `lib/native_licenses.dart`,
+  and a test fails if they differ from `pubspec.lock`.
+
+The C libraries' license texts are in `assets/licenses/`; update them when a
+pinned version changes.

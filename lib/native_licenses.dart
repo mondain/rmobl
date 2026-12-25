@@ -13,12 +13,24 @@ const _licenseFiles = {
   'Codec2': 'assets/licenses/codec2.txt',
 };
 
+/// Dart packages under the Mozilla Public License, which requires saying where
+/// their source can be had. Flutter lists their license texts itself.
+const _mplPackages = {'bluez': '0.9.0', 'dbus': '0.8.1'};
+
 void registerNativeLicenses() {
   LicenseRegistry.addLicense(() async* {
     for (final MapEntry(key: name, value: file) in _licenseFiles.entries) {
       yield LicenseEntryWithLineBreaks([
         name,
       ], await rootBundle.loadString(file));
+    }
+    for (final MapEntry(key: name, value: version) in _mplPackages.entries) {
+      yield LicenseEntryWithLineBreaks(
+        [name],
+        'RMobl uses $name $version unmodified. Its source code is available '
+        'under the Mozilla Public License 2.0 from '
+        'https://pub.dev/packages/$name/versions/$version',
+      );
     }
   });
 }
