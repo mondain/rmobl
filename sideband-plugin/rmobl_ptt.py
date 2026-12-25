@@ -5,10 +5,14 @@
 # RMobl repository is MIT licensed.
 
 import base64
+import hmac
+import json
 import os
 import queue
+import select
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import RNS
 
@@ -561,3 +565,460 @@ class RnsNet:
             self.link = None
             self._offer()
             self.session.unlinked()
+
+
+PORT = 8765
+# The largest request body: far more than the page sends at once.
+_BODY = 65536
+
+_ACTIONS = {
+    "accept": "accept",
+    "decline": "decline",
+    "always": "always_accept",
+    "end": "end",
+    "talk": "talk_start",
+    "stop": "talk_end",
+}
+
+
+class Web:
+    """The page, served to this device only, and the way to and from it.
+
+    Every address holds a secret, so that other apps and web sites on the
+    device cannot use it.
+    """
+
+    def __init__(self, session, lock, token, port=PORT):
+        self.session, self.lock, self.token, self.port = session, lock, token, port
+        self.stream = None
+        self.server = None
+        self.stopping = False
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.port}/{self.token}/"
+
+    def start(self):
+        web = self
+
+        class Handler(_Handler):
+            pass
+
+        Handler.web = web
+        self.stopping = False
+        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
+        self.server.daemon_threads = True
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.stopping = True
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+    def emit(self, event):
+        """Passes an event to the page. The session's lock is held."""
+        if self.stream:
+            self.stream.put(event)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    web = None
+
+    def log_message(self, *arguments):
+        pass
+
+    def reply(self, status, body=b"", kind="text/plain"):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.secret_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def secret_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def resource(self):
+        """What is asked for, or None after refusing."""
+        parts = self.path.split("/")
+        if len(parts) != 3 or not hmac.compare_digest(
+            parts[1].encode(), self.web.token.encode()
+        ):
+            return self.reply(404)
+        own = f"127.0.0.1:{self.web.port}"
+        if self.headers.get("Host") != own or self.headers.get("Origin") not in (
+            None,
+            f"http://{own}",
+        ):
+            return self.reply(403)
+        return parts[2]
+
+    def do_GET(self):
+        what = self.resource()
+        if what == "":
+            self.reply(200, PAGE.encode(), "text/html; charset=utf-8")
+        elif what == "events":
+            self.events()
+        elif what is not None:
+            self.reply(404)
+
+    def do_POST(self):
+        what = self.resource()
+        if what is None:
+            return
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 <= size <= _BODY:
+                raise ValueError
+            body = self.rfile.read(size)
+            if what == "action":
+                ok = self.action(json.loads(body))
+                self.reply(200, json.dumps({"ok": ok}).encode(), "application/json")
+            elif what == "audio":
+                packets = self.packets(body)
+                with self.web.lock:
+                    for packet in packets:
+                        self.web.session.audio(packet)
+                self.reply(200)
+            else:
+                self.reply(404)
+        except (ValueError, KeyError, TypeError):
+            self.reply(400)
+
+    def action(self, request):
+        do = request["do"]
+        if do == "choose":
+            peer = bytes.fromhex(request["peer"])
+            if len(peer) != 16:
+                raise ValueError
+            with self.web.lock:
+                self.web.session.choose(peer)
+            return False
+        method = _ACTIONS[do]
+        with self.web.lock:
+            return bool(getattr(self.web.session, method)())
+
+    @staticmethod
+    def packets(body):
+        packets, at = [], 0
+        while at < len(body):
+            end = at + 2 + int.from_bytes(body[at : at + 2], "big")
+            if at + 2 > len(body) or end > len(body):
+                raise ValueError
+            packets.append(body[at + 2 : end])
+            at = end
+        return packets
+
+    def events(self):
+        web, events = self.web, queue.Queue()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.secret_headers()
+        self.end_headers()
+        with web.lock:
+            old, web.stream = web.stream, events
+            events.put({"type": "state", **web.session.state()})
+            if old:
+                old.put({"type": "taken"})
+            else:
+                web.session.page_opened()
+        try:
+            self.follow(events)
+        except OSError:
+            pass
+        finally:
+            with web.lock:
+                if web.stream is events:
+                    web.stream = None
+                    web.session.page_closed()
+
+    def follow(self, events):
+        quiet_since = time.monotonic()
+        while not self.web.stopping:
+            try:
+                event = events.get(timeout=0.25)
+            except queue.Empty:
+                # A page that has gone makes its connection readable, at its end.
+                if select.select([self.connection], [], [], 0)[0]:
+                    if not self.connection.recv(1024):
+                        return
+                if time.monotonic() - quiet_since >= 5:
+                    quiet_since = time.monotonic()
+                    self.wfile.write(b":\n\n")
+                continue
+            quiet_since = time.monotonic()
+            self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
+            if event["type"] == "taken":
+                return
+
+
+PAGE = r"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RMobl push-to-talk</title>
+<style>
+  body { font-family: sans-serif; max-width: 30em; margin: 0 auto; padding: 1em;
+         background: #fff; color: #111; }
+  button, input { font-size: 1em; padding: .6em; margin: .2em 0; }
+  code { word-break: break-all; }
+  #status { font-size: 1.6em; }
+  #talk { width: 100%; height: 30vh; font-size: 2em; touch-action: none;
+          user-select: none; -webkit-user-select: none; }
+  #talk.on { background: #b00020; color: #fff; }
+  #caller { border: 2px solid #111; padding: .5em; }
+  input { width: 100%; box-sizing: border-box; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #111; color: #eee; }
+    #caller { border-color: #eee; }
+  }
+</style>
+<body>
+<p id="status">Connecting to the plugin</p>
+<p id="message" role="status"></p>
+<p id="problem" role="alert"></p>
+<button id="allow">Allow microphone</button>
+<div id="caller" hidden>
+  <p>Call from <code id="who"></code></p>
+  <button data-do="accept">Accept</button>
+  <button data-do="decline">Decline</button>
+  <button data-do="always">Always accept</button>
+</div>
+<button id="talk" disabled>Hold to talk</button>
+<button data-do="end" id="end" hidden>End</button>
+<h2>People</h2>
+<div id="people"></div>
+<form id="enter">
+  <input id="peer" placeholder="Destination, 32 characters" autocomplete="off"
+         pattern="[0-9a-fA-F]{32}" required>
+  <button>Talk with this destination</button>
+</form>
+<p>Your destination: <code id="me"></code></p>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const problem = text => { $("problem").textContent = text; };
+const audioWorks = "AudioEncoder" in window && "AudioDecoder" in window &&
+  "AudioWorkletNode" in window;
+const encoding = { codec: "opus", sampleRate: 48000, numberOfChannels: 1,
+  bitrate: 16000, opus: { frameDuration: 20000 } };
+
+// Requests go one after another, so that audio stays in order.
+let queued = Promise.resolve();
+function post(what, body) {
+  const sent = queued.then(() => fetch(what, { method: "POST", body }))
+    .then(r => r.ok ? r : Promise.reject(new Error("The plugin refused a request.")));
+  queued = sent.catch(e => problem(e.message));
+  return sent;
+}
+const act = (name, peer) =>
+  post("action", JSON.stringify({ do: name, peer })).then(r => r.json());
+
+let context, tapReady, allowed = false;
+function audio() {
+  if (!context) {
+    context = new AudioContext({ sampleRate: 48000 });
+    const tap = "registerProcessor('tap', class extends AudioWorkletProcessor {" +
+      "process(i) { if (i[0][0]) this.port.postMessage(i[0][0].slice()); return true } })";
+    tapReady = context.audioWorklet.addModule(
+      URL.createObjectURL(new Blob([tap], { type: "text/javascript" })));
+  }
+  // Browsers let a page make sound only once it has been touched.
+  context.resume();
+}
+const microphone = () =>
+  navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+const release = stream => stream.getTracks().forEach(t => t.stop());
+
+async function allow() {
+  audio();
+  try {
+    release(await microphone());
+    allowed = true;
+    $("allow").hidden = true;
+    problem("");
+  } catch (e) {
+    problem("The microphone was refused. You can listen but not talk.");
+  }
+}
+
+// Talking. The microphone is open only while the button is held.
+let current = null;  // the press under way, while the button is held
+
+async function startTalking() {
+  if (current) return;
+  audio();
+  if (!allowed) return allow();
+  const press = current = { packets: [] };
+  try {
+    if (!(await act("talk")).ok) return;
+    press.stream = await microphone();
+    await tapReady;
+    if (current !== press) return finish(press);
+    press.encoder = new AudioEncoder({
+      output: chunk => {
+        const packet = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(packet);
+        press.packets.push(packet);
+        if (press.packets.length >= 3) flush(press);
+      },
+      error: e => problem("Could not encode: " + e.message),
+    });
+    press.encoder.configure(encoding);
+    press.source = context.createMediaStreamSource(press.stream);
+    press.tap = new AudioWorkletNode(context, "tap");
+    let time = 0;
+    press.tap.port.onmessage = e => {
+      if (press.encoder.state !== "configured") return;
+      const data = new AudioData({ format: "f32", sampleRate: context.sampleRate,
+        numberOfFrames: e.data.length, numberOfChannels: 1, timestamp: time,
+        data: e.data });
+      time += e.data.length / context.sampleRate * 1e6;
+      press.encoder.encode(data);
+      data.close();
+    };
+    press.source.connect(press.tap);
+    press.tap.connect(context.destination);
+    $("talk").classList.add("on");
+  } catch (e) {
+    problem("Could not talk: " + e.message);
+    if (current === press) current = null;
+    finish(press);
+  }
+}
+
+function flush(press) {
+  if (!press.packets.length) return;
+  const parts = press.packets.flatMap(p =>
+    [new Uint8Array([p.length >> 8, p.length & 255]), p]);
+  press.packets = [];
+  post("audio", new Blob(parts)).catch(() => {});
+}
+
+async function finish(press) {
+  if (press.source) press.source.disconnect();
+  if (press.stream) release(press.stream);
+  if (press.encoder && press.encoder.state === "configured") {
+    await press.encoder.flush().catch(() => {});
+    press.encoder.close();
+  }
+  flush(press);
+  // Not if the button is down again: that would stop the new press.
+  if (!current) act("stop").catch(() => {});
+}
+
+function stopTalking() {
+  const press = current;
+  current = null;
+  $("talk").classList.remove("on");
+  // One still opening the microphone finishes itself.
+  if (press && press.tap) finish(press);
+}
+
+// Listening.
+let decoder = null, playAt = 0, heardTime = 0;
+
+function hear(packet) {
+  if (!context) return;
+  if (!decoder || decoder.state !== "configured") {
+    decoder = new AudioDecoder({
+      output: data => {
+        const samples = new Float32Array(data.numberOfFrames);
+        data.copyTo(samples, { planeIndex: 0, format: "f32-planar" });
+        const buffer = context.createBuffer(1, samples.length, data.sampleRate);
+        buffer.copyToChannel(samples, 0);
+        data.close();
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        // A little held back, so that uneven arrival does not break it up.
+        if (playAt < context.currentTime) playAt = context.currentTime + 0.12;
+        source.start(playAt);
+        playAt += buffer.duration;
+      },
+      error: e => problem("Could not play: " + e.message),
+    });
+    decoder.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: 1 });
+  }
+  const bytes = Uint8Array.from(atob(packet), c => c.charCodeAt(0));
+  decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: heardTime, data: bytes }));
+  heardTime += 20000;
+}
+
+function endHearing() {
+  if (decoder && decoder.state === "configured") decoder.flush().catch(() => {});
+}
+
+// What the plugin says.
+const words = { "not connected": "Not connected", waiting: "Waiting",
+  "ready to talk": "Ready to talk", talking: "Talking", receiving: "Receiving" };
+
+function show(state) {
+  $("status").textContent = words[state.status] || state.status;
+  $("message").textContent = state.message || "";
+  $("me").textContent = state.me || "";
+  $("caller").hidden = !state.caller;
+  $("who").textContent = state.caller || "";
+  $("end").hidden = !state.linked && state.status !== "waiting";
+  $("talk").disabled = !audioWorks ||
+    !(state.status === "ready to talk" || state.status === "talking");
+  if ($("talk").disabled && current) stopTalking();
+  $("people").replaceChildren(...(state.peers || []).map(peer => {
+    const button = document.createElement("button");
+    button.textContent = peer;
+    button.onclick = () => { audio(); act("choose", peer); };
+    return button;
+  }));
+}
+
+const events = new EventSource("events");
+events.onmessage = e => {
+  const event = JSON.parse(e.data);
+  if (event.type === "state") show(event);
+  else if (event.type === "audio") hear(event.packet);
+  else if (event.type === "end") endHearing();
+  else if (event.type === "taken") {
+    events.close();
+    stopTalking();
+    $("status").textContent = "Opened in another page";
+    $("talk").disabled = true;
+  }
+};
+events.onerror = () => {
+  $("status").textContent = "Lost the plugin";
+  $("talk").disabled = true;
+  stopTalking();
+};
+
+document.querySelectorAll("button[data-do]").forEach(button => {
+  button.onclick = () => { audio(); act(button.dataset.do); };
+});
+$("enter").onsubmit = e => {
+  e.preventDefault();
+  audio();
+  act("choose", $("peer").value.toLowerCase());
+};
+$("allow").onclick = allow;
+const talk = $("talk");
+talk.onpointerdown = e => {
+  e.preventDefault();
+  talk.setPointerCapture(e.pointerId);
+  startTalking();
+};
+talk.onpointerup = talk.onpointercancel = talk.onlostpointercapture = stopTalking;
+talk.onkeydown = e => { if (e.key === " " && !e.repeat) { e.preventDefault(); startTalking(); } };
+talk.onkeyup = e => { if (e.key === " ") stopTalking(); };
+talk.oncontextmenu = e => e.preventDefault();
+window.onblur = stopTalking;
+if (!audioWorks) {
+  $("allow").hidden = true;
+  problem("This browser cannot handle the audio. Use a current Chrome.");
+}
+</script>
+</body>
+</html>
+"""
