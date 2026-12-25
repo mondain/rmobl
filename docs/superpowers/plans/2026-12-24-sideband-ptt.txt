@@ -52,7 +52,7 @@ Review focus
    again (Task 5).
 
 
-Task 1: Test library, loader and presence messages
+### Task 1: Test library, loader and presence messages
 
 Files
   Modify native/CMakeLists.txt
@@ -93,7 +93,7 @@ Produces
 - [ ] Commit
 
 
-Task 2: The session (no I/O)
+### Task 2: The session (no I/O)
 
 Files
   Modify sideband-plugin/rmobl_ptt.py
@@ -145,7 +145,7 @@ and lib/ptt/push_to_talk.dart. Tests use fake net, page, clock and store.
 - [ ] Commit
 
 
-Task 3: Reticulum adapter, proved against RMobl's code
+### Task 3: Reticulum adapter, proved against RMobl's code
 
 Files
   Modify sideband-plugin/rmobl_ptt.py
@@ -184,7 +184,7 @@ temporary folder, with [stamps] enforce_stamps = No, and connects CPeers.
 - [ ] Commit
 
 
-Task 4: Web server and page
+### Task 4: Web server and page
 
 Files
   Modify sideband-plugin/rmobl_ptt.py
@@ -220,7 +220,7 @@ Produces
 - [ ] Commit
 
 
-Task 5: The plugin in Sideband
+### Task 5: The plugin in Sideband
 
 Files
   Modify sideband-plugin/rmobl_ptt.py
@@ -243,7 +243,7 @@ Produces
 - [ ] Commit
 
 
-Task 6: Devices, documents and CI
+### Task 6: Devices, documents and CI
 
 Files
   Modify .github/workflows/ci.yml, docs/sideband-interop.md, README.md
