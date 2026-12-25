@@ -8,15 +8,15 @@ stand in as one end when testing.
 
 It is early software, and RMobl does not yet talk to Sideband or LXST.
 
-On Android it can also talk to another RMobl install
+On Android, iOS and Linux it can also talk to another RMobl install
 [over an RNode radio](#over-an-rnode-radio). Voice over radio is new and has had
-one short indoor test.
+only short indoor tests.
 
 ## What works
 
 | Feature | Android | Web | iOS | Linux |
 | --- | --- | --- | --- | --- |
-| Push-to-talk with live audio | Yes | Simulated | Yes | Built, not yet tried by ear |
+| Push-to-talk with live audio | Yes | Simulated | Yes | Tried briefly |
 | Two-way calls through a server | Tried briefly | Simulated | Tried briefly | Tried briefly |
 | Contacts and appearance | Yes | Yes | Yes | Built, not yet tried |
 | Saved identity, import and export | Yes | No | Built, not yet tried | Built, not yet tried |
@@ -37,7 +37,9 @@ minutes between a Pixel 10 Pro XL and the moto connected, carried data both ways
 and hung up cleanly on both; nobody listened to its audio.
 
 Calls between the Linux build and a phone have also been tried by hand, and
-worked by ear.
+worked by ear. So did push-to-talk from the Linux build over a USB radio;
+through a server, and over a Bluetooth radio, its push-to-talk has not been
+tried by ear.
 
 The same two phones then called each other through a public server across the
 internet, both on Wi-Fi, and used push-to-talk through it, with speech fine in

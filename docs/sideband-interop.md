@@ -8,10 +8,10 @@ push-to-talk. RMobl uses [Reticulum-C](https://github.com/mondain/reticulum-c) f
 
 ## Where this stands
 
-No voice interoperability exists yet. RMobl's live push-to-talk works between
-RMobl installs only: it uses its own destination name, `rmobl.ptt`, and its
-own link signaling, caller approval and presence messages. None of it is based
-on observed Sideband or LXST behavior.
+No voice interoperability exists yet. RMobl's calls and push-to-talk work
+between RMobl installs only: they use its own destination name, `rmobl.ptt`,
+and its own link signaling, caller approval and presence messages. None of it
+is based on observed Sideband or LXST behavior.
 
 What does carry over is the identity. RMobl can import the Reticulum identity
 from a Sideband backup, and shows its LXMF address for checking.
@@ -32,11 +32,13 @@ and LXST implementation source out of the adapter’s inputs.
 
 | Check | Result |
 | --- | --- |
-| Linux Debug | Six host smoke tests passed. |
+| Linux Debug | Seven host smoke tests passed. |
 | Standalone WebAssembly with [Emscripten](https://github.com/emscripten-core/emscripten) and [Node](https://github.com/nodejs/node) | The Opus codec and encrypted-link smoke tests passed. |
 | Android NDK | The native libraries built for ARM64 and x86-64. |
 | iOS | The app links the libraries statically. Push-to-talk between Android and iOS devices through a Reticulum node reached over Wi-Fi worked in a hand test. |
 | RMobl to RMobl push-to-talk on Android phones | Worked in a hand test on a Pixel 10 Pro XL (Android 17) and a Pixel 4 XL (Android 13), with `rnsd` reached over USB. |
+| RMobl to RMobl calls | Worked in hand tests between Android phones, between an iPhone and Android phones, and between the Linux build and a phone. |
+| RMobl on Linux over an RNode radio | Push-to-talk over a USB radio was heard clearly both ways, against a phone. Over a Bluetooth radio, only tones have been sent. |
 | Sideband identity backup | Imported; see below. |
 | Live Sideband calls or push-to-talk | Pending. No stock peer has been observed. |
 
@@ -53,8 +55,8 @@ and covers links, payloads and presence messages. It tests RMobl's own
 protocol, not interoperability.
 
 LXST destination and call setup, media framing, and half-duplex floor
-control still need evidence from a stock peer. Full-duplex call audio in the
-app is also pending.
+control still need evidence from a stock peer. The app's full-duplex calls use
+RMobl's own protocol, so they are not evidence of interoperability.
 
 ### Sideband identity backup
 
