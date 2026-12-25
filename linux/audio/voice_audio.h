@@ -33,6 +33,10 @@ class VoiceAudio {
   void Finish(std::function<void(bool)> done);
   void StopPlayback();
 
+  // While on, what is played is taken out of what is captured, so that a call
+  // on speakers does not echo.
+  void SetCallAudio(bool on);
+
   // What an incoming call plays, and what a caller hears. Both loop.
   void Ring();
   void RingBack();

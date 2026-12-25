@@ -130,10 +130,12 @@ static void audio_method(FlMethodChannel* channel, FlMethodCall* call,
     self->audio.RingBack();
   } else if (strcmp(method, "ringStop") == 0) {
     self->audio.StopRinging();
-  } else if (strcmp(method, "callStart") != 0 &&
-             strcmp(method, "callSpeaker") != 0 &&
-             strcmp(method, "callEnd") != 0) {
-    // The system chooses where call audio goes, so those three do nothing.
+  } else if (strcmp(method, "callStart") == 0) {
+    self->audio.SetCallAudio(true);
+  } else if (strcmp(method, "callEnd") == 0) {
+    self->audio.SetCallAudio(false);
+  } else if (strcmp(method, "callSpeaker") != 0) {
+    // The system chooses where call audio goes, so that one does nothing.
     fl_method_call_respond_not_implemented(call, nullptr);
     return;
   }

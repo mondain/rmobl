@@ -11,6 +11,8 @@ const _licenseFiles = {
   'libopus': 'assets/licenses/libopus.txt',
   'usb-serial-for-android': 'assets/licenses/usb-serial-for-android.txt',
   'Codec2': 'assets/licenses/codec2.txt',
+  'WebRTC audio processing': 'assets/licenses/webrtc.txt',
+  'Abseil': 'assets/licenses/abseil.txt',
 };
 
 /// Dart packages under the Mozilla Public License, which requires saying where

@@ -90,7 +90,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
-            libpulse-dev pulseaudio pulseaudio-utils xvfb
+            libpulse-dev meson pulseaudio pulseaudio-utils xvfb
       - run: flutter pub get --enforce-lockfile
       - run: flutter build linux
       - name: Check the libraries are packaged

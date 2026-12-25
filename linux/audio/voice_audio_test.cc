@@ -8,7 +8,9 @@
 #include <future>
 #include <mutex>
 #include <thread>
+#include <vector>
 
+#include "test_sound.h"
 #include "voice_audio.h"
 
 #define CHECK(condition)                                            \
@@ -26,6 +28,7 @@ struct Heard {
   std::mutex lock;
   int frames = 0;
   int peak = 0;
+  double energy = 0;
 
   void Add(const VoiceAudio::Frame& frame) {
     std::lock_guard<std::mutex> guard(lock);
@@ -34,11 +37,16 @@ struct Heard {
     for (size_t i = 0; i < frame.size(); i += 2) {
       const int16_t sample = static_cast<int16_t>(frame[i] | frame[i + 1] << 8);
       peak = std::max(peak, std::abs(static_cast<int>(sample)));
+      energy += static_cast<double>(sample) * sample;
     }
   }
   int Frames() {
     std::lock_guard<std::mutex> guard(lock);
     return frames;
+  }
+  double Energy() {
+    std::lock_guard<std::mutex> guard(lock);
+    return energy;
   }
   int Peak() {
     std::lock_guard<std::mutex> guard(lock);
@@ -47,6 +55,7 @@ struct Heard {
   void Reset() {
     std::lock_guard<std::mutex> guard(lock);
     frames = peak = 0;
+    energy = 0;
   }
 };
 
@@ -59,6 +68,25 @@ static VoiceAudio::Frame Tone(int frame_index) {
     frame[2 * i + 1] = (sample >> 8) & 0xff;
   }
   return frame;
+}
+
+// The energy the microphone hears, once settled, while eight seconds of
+// speech-like sound play.
+static double EchoHeard(VoiceAudio& audio, Heard& heard) {
+  const std::vector<int16_t> sound = Speechlike(8 * 16000, 3);
+  CHECK(audio.StartPlayback());
+  auto next = std::chrono::steady_clock::now();
+  for (size_t frame = 0; frame < 400; frame++) {
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(sound.data()) +
+                           frame * VoiceAudio::kFrameBytes;
+    audio.Write(VoiceAudio::Frame(bytes, bytes + VoiceAudio::kFrameBytes));
+    if (frame == 250) heard.Reset();
+    std::this_thread::sleep_until(next += 20ms);
+  }
+  const double energy = heard.Energy();
+  audio.StopPlayback();
+  std::this_thread::sleep_for(300ms);
+  return energy;
 }
 
 int main() {
@@ -96,6 +124,19 @@ int main() {
   std::this_thread::sleep_for(100ms);
   audio.StopPlayback();
   CHECK(stopped == 0);
+
+  // Only during a call is what plays taken out of what is heard. Here the
+  // microphone hears the speaker and nothing else.
+  std::this_thread::sleep_for(300ms);
+  const double uncancelled = EchoHeard(audio, heard);
+  audio.SetCallAudio(true);
+  const double in_call = EchoHeard(audio, heard);
+  audio.SetCallAudio(false);
+  const double after = EchoHeard(audio, heard);
+  std::printf("echo in a call: %.1f dB down\n",
+              10 * std::log10((uncancelled + 1) / (in_call + 1)));
+  CHECK(uncancelled > 100 * in_call);
+  CHECK(after > uncancelled / 4);
 
   // Both ringing sounds are audible, and stop.
   for (bool incoming : {true, false}) {
