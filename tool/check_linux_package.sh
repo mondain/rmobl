@@ -14,7 +14,7 @@ fail() { echo "$*" >&2; exit 1; }
 for file in rmobl lib/libapp.so lib/libflutter_linux_gtk.so \
     lib/librmobl_reticulum.so lib/librmobl_opus.so lib/librmobl_codec2.so \
     data/icudtl.dat README.txt LICENSE licenses/codec2.txt \
-    licenses/webrtc.txt licenses/abseil.txt; do
+    licenses/webrtc.txt licenses/abseil.txt licenses/bzip2.txt; do
     [[ -f "$root/$file" ]] || fail "Missing $file"
 done
 [[ -x "$root/rmobl" ]] || fail "rmobl is not executable"

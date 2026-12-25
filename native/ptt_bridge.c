@@ -1,4 +1,4 @@
-#include "ptt_bridge.h"
+#include "ptt_internal.h"
 #include "node_random.h"
 
 #include <reticulum_c/rnc_netstamp.h>
@@ -20,53 +20,13 @@ enum {
     MESSAGE_SIZE = SIGNATURE_AT + 64,
     CONTEXT_SIZE = sizeof(presence_context) - 1,
     SIGNED_SIZE = CONTEXT_SIZE + RMOBL_DESTINATION_SIZE + SIGNATURE_AT,
-    SENDERS = 32,
     /* What a link's first hop is given, before the time for one packet. */
     FIRST_HOP_MS = 6000,
     /* Messages are not retried, so their delivery proofs are not awaited. */
     PROOF_TIMEOUT_MS = 1000
 };
 
-typedef struct sender {
-    uint8_t destination[RMOBL_DESTINATION_SIZE];
-    uint64_t stamp;
-} sender;
-
-enum { INTERFACE_ID = 1, INTERFACE_BITRATE = 10000000, QUEUE_SIZE = 128 };
-
-typedef struct queued_event {
-    int type;
-    size_t size;
-    uint8_t data[RMOBL_PACKET_CAPACITY];
-} queued_event;
-
-struct rmobl_ptt {
-    rnc_identity identity;
-    rnc_node *node;
-    uint32_t bitrate;
-    uint8_t destination[RMOBL_DESTINATION_SIZE];
-
-    /* The last stamp sent, and the newest accepted from recent senders. */
-    uint64_t sent_stamp;
-    sender senders[SENDERS];
-    size_t next_sender;
-
-    /* The one link, or NULL. */
-    rnc_link *link;
-    uint8_t link_id[16];
-    uint8_t peer[RMOBL_DESTINATION_SIZE];
-    int outgoing;
-    int connected; /* the peer is known and the link is usable */
-
-    queued_event queue[QUEUE_SIZE];
-    size_t first, count;
-
-    /* Scratch space for events too large for a stack. */
-    rnc_node_event node_event;
-    rnc_link_event link_event;
-};
-
-static void push(rmobl_ptt *ptt, int type, const void *data, size_t size) {
+void rmobl_ptt_push(rmobl_ptt *ptt, int type, const void *data, size_t size) {
     queued_event *event;
     if (ptt->count == QUEUE_SIZE || size > RMOBL_PACKET_CAPACITY) {
         return;
@@ -84,12 +44,12 @@ static void release_link(rmobl_ptt *ptt) {
     rnc_link_free(ptt->link);
     ptt->link = NULL;
     ptt->connected = 0;
-    push(ptt, RMOBL_PTT_UNLINKED, NULL, 0);
+    rmobl_ptt_push(ptt, RMOBL_PTT_UNLINKED, NULL, 0);
 }
 
 static void connected(rmobl_ptt *ptt) {
     ptt->connected = 1;
-    push(ptt, ptt->outgoing ? RMOBL_PTT_LINKED : RMOBL_PTT_INCOMING,
+    rmobl_ptt_push(ptt, ptt->outgoing ? RMOBL_PTT_LINKED : RMOBL_PTT_INCOMING,
          ptt->peer, sizeof(ptt->peer));
 }
 
@@ -121,7 +81,7 @@ static int poll_link(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
     case RNC_LINK_PACKET:
         if (ptt->connected && event->context == 0 &&
             event->size <= RMOBL_PTT_PAYLOAD_CAPACITY) {
-            push(ptt, RMOBL_PTT_PAYLOAD, event->data, event->size);
+            rmobl_ptt_push(ptt, RMOBL_PTT_PAYLOAD, event->data, event->size);
         }
         break;
     case RNC_LINK_CLOSED:
@@ -144,7 +104,7 @@ static int stamp_path_request(void *context, const uint8_t material[32], uint8_t
 
 /* The first hop's share of the time to establish a link: as the reference, with
  * one packet at the interface's bitrate added. */
-static uint64_t first_hop_ms(const rmobl_ptt *ptt) {
+uint64_t rmobl_ptt_first_hop_ms(const rmobl_ptt *ptt) {
     return FIRST_HOP_MS + (uint64_t)RNC_MTU * 8u * 1000u / ptt->bitrate;
 }
 
@@ -162,7 +122,7 @@ static void accept_link(rmobl_ptt *ptt, const rnc_packet *request, uint64_t now_
     ptt->connected = 0;
     /* On a fast network the answering side keeps the library's longer wait. */
     if ((ptt->bitrate < INTERFACE_BITRATE &&
-         rnc_link_configure_establishment(ptt->link, request->hops, first_hop_ms(ptt)) != RNC_OK) ||
+         rnc_link_configure_establishment(ptt->link, request->hops, rmobl_ptt_first_hop_ms(ptt)) != RNC_OK) ||
         rnc_link_accept(ptt->link, &ptt->identity, ptt->destination, request, now_ms) != RNC_OK ||
         rnc_link_address(ptt->link, ptt->link_id) != RNC_OK ||
         rnc_node_bind_link_on(ptt->node, ptt->link_id, INTERFACE_ID) != RNC_OK) {
@@ -229,7 +189,7 @@ static void receive_message(rmobl_ptt *ptt, const rnc_packet *packet, uint64_t n
         rnc_node_lookup(ptt->node, from, now_ms, &route) != RNC_OK) {
         (void)rnc_node_request_path(ptt->node, from, now_ms);
     }
-    push(ptt, message[KIND_AT] == RMOBL_PTT_HERE ? RMOBL_PTT_PEER_HERE : RMOBL_PTT_PEER_LEFT,
+    rmobl_ptt_push(ptt, message[KIND_AT] == RMOBL_PTT_HERE ? RMOBL_PTT_PEER_HERE : RMOBL_PTT_PEER_LEFT,
          from, sizeof(from));
 }
 
@@ -239,17 +199,20 @@ static int poll_node(rmobl_ptt *ptt, uint64_t now_ms) {
     if (rnc_node_poll(ptt->node, event) != RNC_OK) {
         return 0;
     }
+    if (rmobl_message_event(ptt, event, now_ms)) {
+        return 1;
+    }
     if (event->type == RNC_NODE_SEND) {
         uint8_t wire[RMOBL_PACKET_CAPACITY];
         size_t size;
         if (rnc_packet_encode(&event->packet, wire, sizeof(wire), &size) == RNC_OK) {
-            push(ptt, RMOBL_PTT_SEND, wire, size);
+            rmobl_ptt_push(ptt, RMOBL_PTT_SEND, wire, size);
         }
     } else if (event->type == RNC_NODE_ANNOUNCE) {
         const rnc_announce *announce = &event->route.announce;
         if (rnc_announce_matches_aspect(announce, destination_name) &&
             memcmp(announce->destination, ptt->destination, sizeof(ptt->destination)) != 0) {
-            push(ptt, RMOBL_PTT_PEER, announce->destination, RMOBL_DESTINATION_SIZE);
+            rmobl_ptt_push(ptt, RMOBL_PTT_PEER, announce->destination, RMOBL_DESTINATION_SIZE);
         }
     } else if (event->type == RNC_NODE_LOCAL) {
         if ((event->packet.flags & 3u) == RNC_LINKREQUEST) {
@@ -267,10 +230,11 @@ static int poll_node(rmobl_ptt *ptt, uint64_t now_ms) {
 }
 
 /* Moves work between the node and the link until both are idle. */
-static void pump(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
+void rmobl_ptt_pump(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
     int progressed = 1;
     while (progressed) {
         progressed = poll_link(ptt, unix_seconds, now_ms);
+        progressed |= rmobl_message_poll(ptt, unix_seconds, now_ms);
         progressed |= poll_node(ptt, now_ms);
     }
 }
@@ -281,7 +245,7 @@ static void drop_link(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
     }
     /* Tell the peer where possible; the link reports CLOSED when it queues that. */
     if (rnc_link_close(ptt->link, now_ms) == RNC_OK) {
-        pump(ptt, unix_seconds, now_ms);
+        rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     }
     if (ptt->link != NULL) {
         release_link(ptt);
@@ -336,6 +300,7 @@ void rmobl_ptt_free(rmobl_ptt *ptt) {
         return;
     }
     rnc_link_free(ptt->link);
+    rmobl_message_free(ptt);
     rnc_node_free(ptt->node);
     rnc_identity_clear(&ptt->identity);
     free(ptt);
@@ -367,7 +332,7 @@ int rmobl_ptt_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
         rnc_node_announce(ptt->node, ptt->destination, unix_seconds, now_ms) != RNC_OK) {
         return 0;
     }
-    pump(ptt, unix_seconds, now_ms);
+    rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return 1;
 }
 
@@ -383,7 +348,7 @@ int rmobl_ptt_tell(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_S
     }
     if (rnc_node_lookup(ptt->node, destination, now_ms, &route) != RNC_OK) {
         (void)rnc_node_request_path(ptt->node, destination, now_ms);
-        pump(ptt, unix_seconds, now_ms);
+        rmobl_ptt_pump(ptt, unix_seconds, now_ms);
         return 0;
     }
     stamp = unix_seconds * 1000u;
@@ -405,7 +370,7 @@ int rmobl_ptt_tell(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_S
     if (sent) {
         ptt->sent_stamp = stamp;
     }
-    pump(ptt, unix_seconds, now_ms);
+    rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return sent;
 }
 
@@ -419,7 +384,7 @@ int rmobl_ptt_call(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_S
     drop_link(ptt, unix_seconds, now_ms);
     if (rnc_node_lookup(ptt->node, destination, now_ms, &route) != RNC_OK) {
         (void)rnc_node_request_path(ptt->node, destination, now_ms);
-        pump(ptt, unix_seconds, now_ms);
+        rmobl_ptt_pump(ptt, unix_seconds, now_ms);
         return 0;
     }
     ptt->link = rnc_link_new(rmobl_random, NULL);
@@ -429,7 +394,7 @@ int rmobl_ptt_call(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_S
     ptt->outgoing = 1;
     ptt->connected = 0;
     memcpy(ptt->peer, destination, sizeof(ptt->peer));
-    opened = rnc_link_configure_establishment(ptt->link, route.hops, first_hop_ms(ptt)) == RNC_OK &&
+    opened = rnc_link_configure_establishment(ptt->link, route.hops, rmobl_ptt_first_hop_ms(ptt)) == RNC_OK &&
              rnc_link_open(ptt->link, &route.announce, now_ms) == RNC_OK &&
              rnc_link_address(ptt->link, ptt->link_id) == RNC_OK &&
              rnc_node_bind_link_on(ptt->node, ptt->link_id, route.interface_id) == RNC_OK;
@@ -439,7 +404,7 @@ int rmobl_ptt_call(rmobl_ptt *ptt, const uint8_t destination[RMOBL_DESTINATION_S
         ptt->link = NULL;
         return 0;
     }
-    pump(ptt, unix_seconds, now_ms);
+    rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return 1;
 }
 
@@ -448,7 +413,7 @@ int rmobl_ptt_hang_up(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
         return 0;
     }
     drop_link(ptt, unix_seconds, now_ms);
-    pump(ptt, unix_seconds, now_ms);
+    rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return 1;
 }
 
@@ -459,7 +424,7 @@ int rmobl_ptt_send(rmobl_ptt *ptt, const uint8_t *payload, size_t size,
         rnc_link_send_packet(ptt->link, 0, payload, size, now_ms) != RNC_OK) {
         return 0;
     }
-    pump(ptt, unix_seconds, now_ms);
+    rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return 1;
 }
 
@@ -472,7 +437,7 @@ int rmobl_ptt_input(rmobl_ptt *ptt, const uint8_t *packet, size_t size,
         return 0;
     }
     accepted = rnc_node_input(ptt->node, INTERFACE_ID, &decoded, unix_seconds, now_ms) == RNC_OK;
-    pump(ptt, unix_seconds, now_ms);
+    rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return accepted;
 }
 
@@ -483,7 +448,8 @@ int rmobl_ptt_tick(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
     if (ptt->link != NULL) {
         (void)rnc_link_tick(ptt->link, now_ms);
     }
-    pump(ptt, unix_seconds, now_ms);
+    rmobl_message_tick(ptt, now_ms);
+    rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return 1;
 }
 

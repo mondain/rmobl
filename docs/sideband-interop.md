@@ -72,6 +72,30 @@ RMobl's own protocol, so they are not evidence of interoperability.
 - Fixture: `test/fixtures/sideband_backup.tar.gz` was written with Python's
   `tarfile` using that layout and a made-up key.
 
+### LXMF messages
+
+- Peer version: Sideband 2.3.0 on a Pixel 10 Pro XL, Android 17, over TCP to a
+  test program on a computer. LXMF and Sideband source were not used.
+- A message is the 16 byte destination, the 16 byte source, a 64 byte Ed25519
+  signature and a MessagePack list of time (float 64), title (bytes), content
+  (bytes) and fields (map). The title comes before the content.
+- The signature covers destination, source, payload and the SHA-256 of those
+  three. It verified against the key in the sender's announce.
+- In a single packet the destination is left out. A message sent that way with
+  the destination in front was not shown.
+- Sideband sent over links, as a Resource when the message was large, and
+  compressed some of them with BZip2. With an icon and telemetry attached, even
+  a five letter message was about 480 bytes; to a contact not marked trusted it
+  was 136.
+- Announce application data was a list of the display name (bytes), nil, `[0]`
+  and nil.
+- Results with RMobl's messaging code: messages of 5 and 599 characters from
+  Sideband arrived with good signatures and showed as delivered. Replies of 23
+  characters (one packet) and 530 (Resource over a link) were shown by
+  Sideband and confirmed to the sender.
+- Not tried: titles sent by Sideband, attachments, propagation nodes, and a
+  network with transport nodes between the two.
+
 ## Compatibility acceptance
 
 Use a private test network with fresh identities and a stock Sideband

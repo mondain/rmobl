@@ -27,6 +27,7 @@ void main() {
     expect(texts['WebRTC audio processing'], contains('Julien Pommier'));
     expect(texts['WebRTC audio processing'], contains('Takuya OOURA'));
     expect(texts['Abseil'], contains('Apache License'));
+    expect(texts['bzip2'], contains('Julian R Seward'));
   });
 
   test('says where the source of each MPL library is', () async {
