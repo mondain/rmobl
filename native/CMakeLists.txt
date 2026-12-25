@@ -160,3 +160,13 @@ if(RMOBL_BUILD_CODEC2)
         add_test(NAME codec2_smoke COMMAND codec2_smoke)
     endif()
 endif()
+
+# RMobl's protocol code as a host library, for the Sideband plugin's tests.
+option(RMOBL_BUILD_HOST_PTT "Build a host shared library of push-to-talk" OFF)
+if(RMOBL_BUILD_HOST_PTT)
+    add_library(rmobl_ptt_host SHARED node_bridge.c ptt_bridge.c hdlc_bridge.c)
+    target_compile_features(rmobl_ptt_host PRIVATE c_std_11)
+    target_include_directories(rmobl_ptt_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(rmobl_ptt_host PRIVATE reticulum_c::reticulum_c)
+    set_target_properties(rmobl_ptt_host PROPERTIES C_VISIBILITY_PRESET default)
+endif()
