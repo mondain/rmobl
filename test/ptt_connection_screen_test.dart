@@ -244,8 +244,10 @@ void main() {
     await tap(tester, peerHex);
     serial.radio.reply(0x00, linked(peer));
     serial.radio.reply(0x00, payload([3]));
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
+    // The offer to save the peer just linked.
+    await tap(tester, 'Cancel');
+    await tester.pumpAndSettle();
   }
 
   Future<void> hold(WidgetTester tester) async {

@@ -171,6 +171,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
   PttSession? _ptt;
   PttState _pttState = PttState.disconnected;
   String? _linkedPeer;
+  // Who this side is calling, until the call is answered or ends.
+  String? _called;
+  bool _offering = false;
   Map<String, String> _names = {};
   // Set while the destination is one a caller put there.
   String? _callerDestination;
@@ -224,22 +227,40 @@ class _VoiceScreenState extends State<VoiceScreen> {
     });
   }
 
-  /// Answers the caller at once, then offers to save one that is new.
-  Future<void> _accept(String destination) async {
-    _ptt?.accept(destination);
-    await _offerToSave(destination);
+  /// Offers to save a peer who answers a call from this device.
+  void _noteCall() {
+    final calls = _calls;
+    switch (calls?.state) {
+      case CallState.calling || CallState.ringingBack:
+        _called = calls!.peer;
+      case CallState.active:
+        final called = _called;
+        _called = null;
+        if (called != null && called == calls!.peer) {
+          unawaited(_offerToSave(called));
+        }
+      case CallState.idle || null:
+        _called = null;
+      // Both called at once: answering is still to come.
+      case CallState.ringingIn:
+        break;
+    }
   }
 
   Future<void> _answer() async {
     final calls = _calls;
     final caller = calls?.peer;
     if (calls == null || caller == null) return;
+    // Asked here, not as the peer who answered this device's call.
+    _called = null;
     await calls.answer();
     // Not for a call that could not be answered.
     if (mounted && calls.state == CallState.active) await _offerToSave(caller);
   }
 
   Future<void> _offerToSave(String destination) async {
+    if (_offering) return;
+    _offering = true;
     try {
       final contacts = await widget.contactsStore.read();
       if (!mounted ||
@@ -251,6 +272,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
       await _saveContact(Contact(name: name, destination: destination));
     } catch (_) {
       _contactsNotSaved();
+    } finally {
+      _offering = false;
     }
   }
 
@@ -304,6 +327,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final peer = ptt.linkedPeer;
     final newPeer = peer != null && peer != _linkedPeer;
     _linkedPeer = peer;
+    // Either side of a new link may want to keep the other.
+    if (newPeer) unawaited(_offerToSave(peer));
+    _noteCall();
     // An incoming caller becomes the destination, so that a reply reaches it.
     if (newPeer && peer != _destination.text.trim().toLowerCase()) {
       _setDestination(peer);
@@ -673,7 +699,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       serial: widget.serialDevices,
                       bluetooth: widget.bluetoothDevices,
                       names: _names,
-                      onAccept: (caller) => unawaited(_accept(caller)),
+                      onAccept: (caller) => _ptt?.accept(caller),
                       onAlwaysAccept: (caller) =>
                           unawaited(_alwaysAccept(caller)),
                       onPeer: (peer) {
@@ -818,7 +844,7 @@ class _CallerNameDialogState extends State<_CallerNameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Save caller'),
+      title: const Text('Save contact'),
       scrollable: true,
       content: TextField(
         autofocus: true,
