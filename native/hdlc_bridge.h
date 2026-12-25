@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#if defined(__ANDROID__) || defined(__APPLE__)
+#if defined(__ANDROID__) || defined(__APPLE__) || defined(__linux__)
 #define RMOBL_HDLC_API __attribute__((visibility("default")))
 #else
 #define RMOBL_HDLC_API

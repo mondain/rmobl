@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
 import '../audio/opus_voice_codec.dart';
 import '../audio/voice_audio.dart';
 import '../native/hdlc.dart';
@@ -14,12 +16,15 @@ import '../radio/serial_devices.dart';
 import '../storage/file_app_storage.dart';
 import 'channel_identity_files.dart';
 import 'channel_secret_store.dart';
+import 'file_secret_store.dart';
 import 'ptt_identity.dart';
 import 'ptt_session.dart';
 import 'ptt_stamp.dart';
 
 final _identity = PttIdentity(
-  const ChannelSecretStore(),
+  Platform.isLinux
+      ? const FileSecretStore(getApplicationSupportDirectory)
+      : const ChannelSecretStore(),
   NativePttNode.newIdentity,
 );
 
@@ -47,5 +52,6 @@ PttSession Function()? createPtt() {
 SerialDevices? createSerialDevices() =>
     Platform.isAndroid && hasNativeLibraries ? const ChannelUsbSerial() : null;
 
-SerialDevices? createBluetoothDevices() =>
-    hasNativeLibraries ? ChannelBleSerial(ios: Platform.isIOS) : null;
+SerialDevices? createBluetoothDevices() => Platform.isAndroid || Platform.isIOS
+    ? ChannelBleSerial(ios: Platform.isIOS)
+    : null;

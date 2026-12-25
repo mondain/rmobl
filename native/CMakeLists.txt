@@ -63,7 +63,9 @@ if(RMOBL_BUILD_CODEC2)
 endif()
 set(BUILD_TESTING "${rmobl_build_testing}")
 
-if(ANDROID)
+# Android and Linux load the libraries from their packages; iOS and the tests
+# link them in. linux/CMakeLists.txt sets RMOBL_SHARED.
+if(ANDROID OR RMOBL_SHARED)
     set(rmobl_library_type SHARED)
 else()
     set(rmobl_library_type STATIC)
@@ -74,7 +76,7 @@ target_compile_features(rmobl_reticulum PRIVATE c_std_11)
 target_include_directories(rmobl_reticulum PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(rmobl_reticulum PRIVATE reticulum_c::reticulum_c)
 
-# Stream framing for the Android TCP transport.
+# Stream framing for the TCP transport.
 target_sources(rmobl_reticulum PRIVATE hdlc_bridge.c)
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_executable(hdlc_smoke hdlc_smoke.c)
@@ -82,7 +84,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME hdlc_smoke COMMAND hdlc_smoke)
 endif()
 
-# Push-to-talk links for the Android app.
+# Push-to-talk links for the app.
 target_sources(rmobl_reticulum PRIVATE ptt_bridge.c)
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_executable(ptt_smoke ptt_smoke.c)
@@ -119,7 +121,7 @@ if(RMOBL_BUILD_OPUS)
     target_compile_features(rmobl_opus PRIVATE c_std_11)
     target_include_directories(rmobl_opus PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(rmobl_opus PRIVATE Opus::opus)
-    if(ANDROID)
+    if(ANDROID OR RMOBL_SHARED)
         # Export only the rmobl_ API so the bundled libopus cannot clash with another copy.
         target_link_options(rmobl_opus PRIVATE "-Wl,--exclude-libs,ALL")
     endif()
@@ -150,7 +152,7 @@ if(RMOBL_BUILD_CODEC2)
     target_include_directories(rmobl_codec2 PRIVATE
         "${codec2_SOURCE_DIR}/src" "${codec2_BINARY_DIR}")
     target_link_libraries(rmobl_codec2 PRIVATE codec2)
-    if(ANDROID)
+    if(ANDROID OR RMOBL_SHARED)
         target_link_options(rmobl_codec2 PRIVATE "-Wl,--exclude-libs,ALL")
     endif()
 

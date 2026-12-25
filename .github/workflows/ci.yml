@@ -76,3 +76,34 @@ jobs:
           tool/build_web_native.sh
       - run: flutter build web --wasm --no-web-resources-cdn
       - run: test -f build/web/native/rmobl_reticulum_web.wasm
+
+  linux:
+    name: Linux desktop build and device tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Install build and test packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+            libpulse-dev pulseaudio pulseaudio-utils xvfb
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build linux
+      - name: Check the libraries are packaged
+        run: |
+          for library in librmobl_reticulum.so librmobl_opus.so librmobl_codec2.so; do
+            test -f "build/linux/x64/release/bundle/lib/$library" || { echo "Missing $library"; exit 1; }
+          done
+      - name: Test the audio engine and run the device tests
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          tool/test_linux_audio.sh
+          pactl load-module module-null-sink sink_name=ci
+          export PULSE_SINK=ci PULSE_SOURCE=ci.monitor
+          for test in native_libraries audio ptt ptt_identity tcp; do
+            xvfb-run -a flutter test "integration_test/${test}_test.dart" -d linux
+          done
