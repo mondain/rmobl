@@ -67,8 +67,11 @@ int main() {
   CHECK(audio.StartCapture([&](VoiceAudio::Frame frame) { heard.Add(frame); },
                            [] { CHECK(false); }));
 
-  // Silence until something plays.
-  std::this_thread::sleep_for(500ms);
+  // Silence until something plays. The first frames can take seconds: an idle
+  // PulseAudio null sink is slow to notice a recorder on its monitor.
+  for (int i = 0; i < 500 && heard.Frames() <= 10; i++) {
+    std::this_thread::sleep_for(10ms);
+  }
   CHECK(heard.Frames() > 10);
   CHECK(heard.Peak() < 100);
 
