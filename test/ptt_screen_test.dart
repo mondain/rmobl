@@ -44,7 +44,9 @@ void main() {
     await tester.pump();
     harness.transport.deliver(linked(peer));
     harness.transport.deliver(payload([3]));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
   }
 
   Future<void> linkPeerNamed(WidgetTester tester, String name) async {
@@ -113,6 +115,28 @@ void main() {
       [2],
     ]);
     expect(harness.audio.capturing, isFalse);
+    await disconnect(tester);
+  });
+
+  testWidgets('choosing a peer who accepts offers to save it', (tester) async {
+    await open(tester);
+    await connect(tester);
+    harness.transport.deliver(announceFrom(peer));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ListTile, peerHex));
+    await tester.pump();
+    harness.transport.deliver(linked(peer));
+    await tester.pump();
+    expect(find.text('Save contact'), findsNothing);
+
+    harness.transport.deliver(payload([3]));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save contact'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Ada');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(contacts.contacts.single.destination, peerHex);
     await disconnect(tester);
   });
 

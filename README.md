@@ -173,8 +173,9 @@ answered in 30 seconds is dropped. Choosing a destination yourself, including
 from your contacts, accepts it in advance, so it can call you back without
 asking. Accepted and declined callers are remembered until you disconnect.
 
-When you accept a caller you have not saved, you are offered to save it as a
-contact; the call goes ahead while you type, and **Cancel** skips it.
+When a link or a call is accepted, on either side, you are offered to save a
+peer you have not saved as a contact; the call goes ahead while you type, and
+**Cancel** skips it.
 
 **Always accept** saves the caller as a contact whose calls are accepted
 without asking. The **Accept calls automatically** switch on a contact turns

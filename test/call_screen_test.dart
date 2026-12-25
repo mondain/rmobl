@@ -100,6 +100,8 @@ void main() {
     tester,
   ) async {
     await open(tester);
+    // Saved already, so the answer brings no offer to save it.
+    contacts.contacts = [Contact(name: 'Ada', destination: peerHex)];
     await connect(tester);
     await tester.tap(find.widgetWithText(ListTile, peerHex));
     await tester.pump();
@@ -143,6 +145,52 @@ void main() {
     await tester.pump();
     expect(sent(), contains(_decline));
     expect(find.text('Hold to talk'), findsOneWidget);
+    await disconnect(tester);
+  });
+
+  Future<void> place(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(ListTile, peerHex));
+    await tester.pump();
+    await tester.tap(find.text('Start call'));
+    await tester.pump();
+    harness.transport.deliver(linked(peer));
+    await tester.pump();
+  }
+
+  testWidgets('the caller is offered to save a peer who answers', (
+    tester,
+  ) async {
+    await open(tester);
+    await connect(tester);
+    await place(tester);
+    await deliver(tester, [_ringing]);
+    expect(find.text('Save contact'), findsNothing);
+
+    await deliver(tester, [_answer]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save contact'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Ada');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(contacts.contacts.single.name, 'Ada');
+    expect(contacts.contacts.single.destination, peerHex);
+    expect(find.text('Hang up'), findsOneWidget);
+    await disconnect(tester);
+  });
+
+  testWidgets('the caller is not asked about an unanswered call', (
+    tester,
+  ) async {
+    await open(tester);
+    await connect(tester);
+    await place(tester);
+    await deliver(tester, [_ringing]);
+
+    await deliver(tester, [_decline]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save contact'), findsNothing);
     await disconnect(tester);
   });
 
