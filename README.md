@@ -27,13 +27,18 @@ one short indoor test.
 
 Push-to-talk has been tried by hand between Android and iOS devices through a
 Reticulum node reached over Wi-Fi, and between a Pixel 10 Pro XL and a Pixel 4
-XL, with the node on a computer reached over USB. Other networks have not been
-tried, and neither has anything marked "Built, not yet tried".
+XL, with the node on a computer reached over USB. Nothing marked "Built, not yet
+tried" has been.
 
 Calls have been tried by hand between an iPhone and a moto g power (2026), with
 audio heard in both directions. With version 0.4.0, a call of about three
 minutes between a Pixel 10 Pro XL and the moto connected, carried data both ways
 and hung up cleanly on both; nobody listened to its audio.
+
+The same two phones then called each other through a public server across the
+internet, both on Wi-Fi, with speech fine in both directions by ear. Push-to-talk
+through a public server, mobile data and two different servers have not been
+tried. See [testing through a public server](docs/public-server-testing.md).
 
 The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
