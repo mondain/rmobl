@@ -89,7 +89,9 @@ accepts links then, and says it is leaving when the page goes.
 ## Between browser and plugin
 
 Events go to the page as server-sent events; the page's actions and audio go to
-the plugin as POST requests. Opus packets are sent as they are made, a few to a
+the plugin as POST requests. The plugin asks the page to answer every 5 s and
+takes 15 s of silence to mean it is gone, since a suspended page keeps its
+connection. Opus packets are sent as they are made, a few to a
 request, mono, in 20 ms frames at 16 kb/s. A packet must fit in 399 bytes.
 
 ## RMobl's protocol

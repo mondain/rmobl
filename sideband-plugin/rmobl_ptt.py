@@ -368,8 +368,8 @@ class Session:
 
     def _leave(self):
         self._tell_all(LEAVING)
-        if self.link is not None or self.calling:
-            self._hang_up()
+        # The network may hold a link this session has not been told of yet.
+        self._hang_up()
         self.net.accept_links(False)
         self.present = False
         self.closing_at = self.target = None
@@ -405,6 +405,8 @@ class RnsNet:
 
     aspect_filter = "rmobl.ptt"
     receive_path_responses = True
+    # How long a caller may take to say who it is.
+    identify_within = ANSWER
 
     def __init__(self, identity):
         self.identity = identity
@@ -417,12 +419,11 @@ class RnsNet:
         self.inbound.set_link_cost(0)
         self.inbound.accepts_links(False)
         self.inbound.set_packet_callback(self._message)
-        self.inbound.set_link_established_callback(
-            lambda link: self.work.put((self._accepted, link))
-        )
+        self.inbound.set_link_established_callback(self._established)
         self.session = None
         self.accepting = False
         self.link = None
+        self.identify_by = None
         self.sent_stamp = 0
         self.stamps = {}
         self.work = queue.Queue()
@@ -457,6 +458,8 @@ class RnsNet:
                         item[0](*item[1:])
                     if time.monotonic() >= next_tick:
                         next_tick = time.monotonic() + TICK
+                        if self.identify_by and time.monotonic() >= self.identify_by:
+                            self.hang_up()
                         self.session.tick()
             except Exception as error:
                 RNS.log(f"RMobl PTT: {error}", RNS.LOG_ERROR)
@@ -500,6 +503,7 @@ class RnsNet:
 
     def hang_up(self):
         link, self.link = self.link, None
+        self.identify_by = None
         if link is not None:
             link.teardown()
         self._offer()
@@ -543,12 +547,9 @@ class RnsNet:
             RNS.Transport.request_path(peer)
         self.session.presence(peer, kind)
 
-    def _accepted(self, link):
-        if self.link is not None or not self.accepting:
-            link.teardown()
-            return
-        self.link = link
-        self._offer()
+    # Called by Reticulum. The callbacks are set here, at once, since a caller
+    # names itself as soon as the link is up.
+    def _established(self, link):
         link.set_link_closed_callback(lambda link: self.work.put((self._closed, link)))
         link.set_packet_callback(
             lambda data, packet: self.work.put((self._payload, link, data))
@@ -556,9 +557,24 @@ class RnsNet:
         link.set_remote_identified_callback(
             lambda link, identity: self.work.put((self._identified, link, identity))
         )
+        self.work.put((self._accepted, link))
+
+    def _accepted(self, link):
+        if link.status == RNS.Link.CLOSED:
+            return
+        if self.link is not None or not self.accepting:
+            link.teardown()
+            return
+        self.link = link
+        self.identify_by = time.monotonic() + self.identify_within
+        self._offer()
+        # It may have named itself before there was a callback to say so.
+        if identity := link.get_remote_identity():
+            self._identified(link, identity)
 
     def _identified(self, link, identity):
-        if link is self.link:
+        if link is self.link and self.identify_by:
+            self.identify_by = None
             self.session.incoming(RNS.Destination.hash(identity, APP, ASPECT))
 
     def _answered(self, link, peer):
@@ -575,7 +591,7 @@ class RnsNet:
 
     def _closed(self, link):
         if link is self.link:
-            self.link = None
+            self.link = self.identify_by = None
             self._offer()
             self.session.unlinked()
 
@@ -604,12 +620,17 @@ class Web:
     def __init__(self, session, lock, token, port=PORT):
         self.session, self.lock, self.token, self.port = session, lock, token, port
         self.stream = None
+        self.answered = 0
         self.server = None
         self.stopping = False
 
     @property
     def url(self):
         return f"http://127.0.0.1:{self.port}/{self.token}/"
+
+    # A suspended page keeps its connection, so it is asked to answer. It does
+    # so on receiving, which browsers do not slow down as they do timers.
+    ping_every, silent_after = 5, 15
 
     def start(self):
         web = self
@@ -691,6 +712,9 @@ class _Handler(BaseHTTPRequestHandler):
             if what == "action":
                 ok = self.action(json.loads(body))
                 self.reply(200, json.dumps({"ok": ok}).encode(), "application/json")
+            elif what == "alive":
+                self.web.answered = time.monotonic()
+                self.reply(200)
             elif what == "audio":
                 packets = self.packets(body)
                 with self.web.lock:
@@ -734,6 +758,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         with web.lock:
             old, web.stream = web.stream, events
+            web.answered = time.monotonic()
             events.put({"type": "state", **web.session.state()})
             if old:
                 old.put({"type": "taken"})
@@ -750,20 +775,22 @@ class _Handler(BaseHTTPRequestHandler):
                     web.session.page_closed()
 
     def follow(self, events):
-        quiet_since = time.monotonic()
+        pinged = time.monotonic()
         while not self.web.stopping:
+            now = time.monotonic()
+            if now - self.web.answered >= self.web.silent_after:
+                return
+            if now - pinged >= self.web.ping_every:
+                pinged = now
+                self.wfile.write(b'data: {"type": "ping"}\n\n')
             try:
-                event = events.get(timeout=0.25)
+                event = events.get(timeout=min(0.25, self.web.ping_every))
             except queue.Empty:
                 # A page that has gone makes its connection readable, at its end.
                 if select.select([self.connection], [], [], 0)[0]:
                     if not self.connection.recv(1024):
                         return
-                if time.monotonic() - quiet_since >= 5:
-                    quiet_since = time.monotonic()
-                    self.wfile.write(b":\n\n")
                 continue
-            quiet_since = time.monotonic()
             self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
             if event["type"] == "taken":
                 return
@@ -841,20 +868,30 @@ function audio() {
     tapReady = context.audioWorklet.addModule(
       URL.createObjectURL(new Blob([tap], { type: "text/javascript" })));
   }
-  // Browsers let a page make sound only once it has been touched.
   context.resume();
+  if ($("problem").textContent === "Tap the page to hear.") problem("");
 }
 const microphone = () =>
   navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
 const release = stream => stream.getTracks().forEach(t => t.stop());
 
+function granted() {
+  allowed = true;
+  $("allow").hidden = true;
+}
+// Asked for before: the browser does not ask again, so nor does the page.
+if (navigator.permissions) {
+  navigator.permissions.query({ name: "microphone" })
+    .then(permission => { if (permission.state === "granted") granted(); })
+    .catch(() => {});
+}
+
 async function allow() {
   audio();
   try {
     release(await microphone());
-    allowed = true;
-    $("allow").hidden = true;
-    problem("");
+    granted();
+    problem("Microphone allowed. Hold to talk.");
   } catch (e) {
     problem("The microphone was refused. You can listen but not talk.");
   }
@@ -868,8 +905,11 @@ async function startTalking() {
   audio();
   if (!allowed) return allow();
   const press = current = { packets: [] };
+  problem("");
   try {
     if (!(await act("talk")).ok) return;
+    // Released while waiting: the microphone is not to be opened at all.
+    if (current !== press) return finish(press);
     press.stream = await microphone();
     await tapReady;
     if (current !== press) return finish(press);
@@ -936,8 +976,10 @@ function stopTalking() {
 // Listening.
 let decoder = null, playAt = 0, heardTime = 0;
 
+const touch = "Tap the page to hear.";
 function hear(packet) {
-  if (!context) return;
+  // A browser lets a page make sound only once it has been touched.
+  if (!context || context.state !== "running") return problem(touch);
   if (!decoder || decoder.state !== "configured") {
     decoder = new AudioDecoder({
       output: data => {
@@ -993,6 +1035,7 @@ const events = new EventSource("events");
 events.onmessage = e => {
   const event = JSON.parse(e.data);
   if (event.type === "state") show(event);
+  else if (event.type === "ping") fetch("alive", { method: "POST" }).catch(() => {});
   else if (event.type === "audio") hear(event.packet);
   else if (event.type === "end") endHearing();
   else if (event.type === "taken") {
@@ -1027,6 +1070,9 @@ talk.onpointerup = talk.onpointercancel = talk.onlostpointercapture = stopTalkin
 talk.onkeydown = e => { if (e.key === " " && !e.repeat) { e.preventDefault(); startTalking(); } };
 talk.onkeyup = e => { if (e.key === " ") stopTalking(); };
 talk.oncontextmenu = e => e.preventDefault();
+// Focus moving away takes the key's release with it.
+talk.onblur = stopTalking;
+document.addEventListener("pointerdown", audio);
 window.onblur = stopTalking;
 if (!audioWorks) {
   $("allow").hidden = true;

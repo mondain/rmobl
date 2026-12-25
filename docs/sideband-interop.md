@@ -126,7 +126,8 @@ the device from using the page.
 
 `sideband-plugin/rmobl_ptt.py` is a single file; its first lines say how to
 install it. It serves the talk page on `127.0.0.1:8765`, at an address holding
-a secret. You can be reached only while the page is open.
+a secret. You can be reached only while the page is open. A destination set to
+Always accept stays so: the page cannot yet remove it.
 
 Two things differ from a stock Reticulum destination or were learned by testing:
 
@@ -153,7 +154,7 @@ The tests are in `sideband-plugin/tests`:
 cmake -S native -B build/host -DRMOBL_BUILD_HOST_PTT=ON \
   -DRMOBL_BUILD_OPUS=OFF -DRMOBL_BUILD_CODEC2=OFF -DBUILD_TESTING=OFF
 cmake --build build/host --target rmobl_ptt_host
-pip install rns==1.6.2 pytest
+pip install rns==1.6.2 pytest playwright   # playwright uses your Chrome
 RMOBL_PTT_LIB=$PWD/build/host/librmobl_ptt_host.so pytest sideband-plugin/tests
 ```
 

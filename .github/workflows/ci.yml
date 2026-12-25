@@ -39,7 +39,7 @@ jobs:
       - name: Test the plugin
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install rns==1.6.2 pytest==9.2.0
+          "$RUNNER_TEMP/venv/bin/pip" install rns==1.6.2 pytest==9.2.0 playwright
           RMOBL_PTT_LIB="$PWD/build/host/librmobl_ptt_host.so" \
             "$RUNNER_TEMP/venv/bin/pytest" sideband-plugin/tests
 

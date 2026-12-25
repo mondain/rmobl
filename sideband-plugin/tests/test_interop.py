@@ -138,6 +138,57 @@ def test_the_plugin_calls_rmobl_after_hanging_up(rig):
     under_test.until(lambda s: s["linked"] is None)
 
 
+def test_a_call_is_not_lost_while_the_plugin_is_busy(rig):
+    under_test, peer, _ = rig
+    under_test.do(under_test.session.end)
+    peer.hang_up()
+    time.sleep(2)
+    while not under_test.page.events.empty():
+        under_test.page.events.get()
+    # RMobl identifies at once, before a busy plugin has looked at the link.
+    with under_test.lock:
+        assert peer.call(under_test.destination)
+        assert peer.wait(cpeer.LINKED, 20) == under_test.destination
+        time.sleep(2)
+    # Already accepted, or waiting to be: either way the caller is known.
+    under_test.until(lambda s: s["linked"] == peer.destination.hex())
+    under_test.do(under_test.session.end)
+
+
+class SilentLink:
+    """A link whose caller never says who they are."""
+
+    status = None
+
+    def __init__(self):
+        self.torn = False
+
+    def teardown(self):
+        self.torn = True
+
+    def get_remote_identity(self):
+        return None
+
+    def set_link_closed_callback(self, callback):
+        pass
+
+    set_packet_callback = set_remote_identified_callback = set_link_closed_callback
+
+
+def test_a_caller_that_never_identifies_is_dropped(rig):
+    under_test = rig[0]
+    net = under_test.net
+    link = SilentLink()
+    kept, net.identify_within = net.identify_within, 0.5
+    under_test.do(net._established, link)
+    end = time.monotonic() + 5
+    while not link.torn:
+        assert time.monotonic() < end
+        time.sleep(0.1)
+    assert net.link is None
+    net.identify_within = kept
+
+
 def test_the_identity_is_kept(plugin, tmp_path):
     first = plugin.load_identity(str(tmp_path))
     assert plugin.load_identity(str(tmp_path)).hash == first.hash

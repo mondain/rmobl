@@ -107,6 +107,26 @@ def test_events_start_with_the_state(web):
     events.close()
 
 
+def test_a_page_that_stops_answering_is_closed(web):
+    web.ping_every, web.silent_after = 0.2, 1
+    events = Events(web)
+    events.next()
+    assert events.next() == {"type": "ping"}
+    wait_for(lambda: ("page_closed",) in web.session.calls)
+    events.close()
+
+
+def test_a_page_that_answers_is_kept(web):
+    web.ping_every, web.silent_after = 0.2, 1
+    events = Events(web)
+    events.next()
+    for _ in range(12):
+        assert events.next() == {"type": "ping"}
+        assert post(web, "alive", b"")[0] == 200
+    assert ("page_closed",) not in web.session.calls
+    events.close()
+
+
 def test_a_newer_page_takes_over(web):
     first = Events(web)
     first.next()

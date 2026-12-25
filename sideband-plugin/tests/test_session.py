@@ -336,3 +336,9 @@ def test_the_page_is_told_of_changes(rig):
     rig.session.incoming(A)
     assert rig.page.of("state")[-1] == {"type": "state", **rig.session.state()}
     assert rig.session.state()["me"] == Net.destination.hex()
+
+
+def test_leaving_hangs_up_whatever_the_network_still_holds(rig):
+    rig.clear()
+    rig.session.close()
+    assert rig.net.of("hang_up") == [()]
