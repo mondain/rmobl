@@ -10,6 +10,7 @@ import '../native/ptt_node.dart';
 import '../native/radio_codecs.dart';
 import '../native/stamp.dart';
 import '../network/tcp_transport.dart';
+import '../radio/bluez_ble_serial.dart';
 import '../radio/channel_ble_serial.dart';
 import '../radio/channel_usb_serial.dart';
 import '../radio/serial_devices.dart';
@@ -52,6 +53,10 @@ PttSession Function()? createPtt() {
 SerialDevices? createSerialDevices() =>
     Platform.isAndroid || Platform.isLinux ? const ChannelUsbSerial() : null;
 
-SerialDevices? createBluetoothDevices() => Platform.isAndroid || Platform.isIOS
-    ? ChannelBleSerial(ios: Platform.isIOS)
-    : null;
+SerialDevices? createBluetoothDevices() {
+  if (Platform.isLinux) return BluezBleSerial();
+  if (Platform.isAndroid || Platform.isIOS) {
+    return ChannelBleSerial(ios: Platform.isIOS);
+  }
+  return null;
+}

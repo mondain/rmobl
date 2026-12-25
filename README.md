@@ -20,7 +20,7 @@ one short indoor test.
 | Two-way calls through a server | Tried briefly | Simulated | Tried briefly | Tried briefly |
 | Contacts and appearance | Yes | Yes | Yes | Built, not yet tried |
 | Saved identity, import and export | Yes | No | Built, not yet tried | Built, not yet tried |
-| Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly | No |
+| Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly | Tried briefly |
 | Push-to-talk connection over a USB RNode | Built, not yet tried | No | No | Tried briefly |
 | Voice over an RNode | Tried briefly | No | Tried briefly | Tried briefly |
 | Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No | No |
@@ -218,9 +218,10 @@ called as soon as it is heard.
 
 ## Over an RNode radio
 
-On Android, push-to-talk can use an RNode LoRa radio, on USB or Bluetooth LE,
-in place of a server. On iOS it can use one over Bluetooth LE only, and on Linux over USB only. It finds and links peers, and carries voice where the
-radio settings allow.
+On Android and Linux, push-to-talk can use an RNode LoRa radio, on USB or
+Bluetooth LE, in place of a server. On iOS it can use one over Bluetooth LE
+only. It finds and links peers, and carries voice where the radio settings
+allow.
 
 **Voice over radio has had one short indoor test**, by ear, with the phones,
 radios and settings of the Bluetooth test below, which used Codec2 3200. Short
@@ -253,6 +254,12 @@ the other. Push-to-talk over radio was then tried by hand from the Linux window,
 and speech was heard clearly in both directions. A LilyGo T-Echo on USB was
 opened and configured, with no peer.
 
+**Linux, Bluetooth** has had one short bench test: the Linux app on an RNode
+over Bluetooth, against a second session in the same
+program on a Heltec on USB, at the settings above. They listed and linked each
+other, and a 6 second tone each way was received and played. Speech over it has
+not been tried by ear.
+
 Each phone or computer needs its own radio, in range of the other's. A stock RNode needs
 firmware 1.52 or newer. A board running
 [Reticulum-C](https://github.com/mondain/reticulum-c) must be set to
@@ -260,8 +267,8 @@ firmware 1.52 or newer. A board running
 
 1. Select **Push to talk**, then how the radio is reached:
    - **USB radio:** attach it first.
-   - **Bluetooth radio:** on Android, pair it first, in Android's Bluetooth
-     settings. On iOS, nothing is paired first: iOS asks for the PIN when
+   - **Bluetooth radio:** on Android and Linux, pair it first, in the system's
+     Bluetooth settings. On iOS, nothing is paired first: iOS asks for the PIN when
      RMobl connects the first time, and asks for Bluetooth permission only once
      you choose this.
      Reticulum-C boards advertise only once a PIN is set
@@ -272,8 +279,8 @@ firmware 1.52 or newer. A board running
      is driving the radio.
 2. Choose the device, and allow access when Android or iOS asks (for Bluetooth, the
    nearby devices permission, on Android 12 or newer). **Refresh** looks
-   again. On Android only paired devices whose name starts with "RNode" are
-   listed for Bluetooth; on iOS, RNodes found by a three second scan are, so a
+   again. On Android and Linux only paired devices whose name starts with
+   "RNode" are listed for Bluetooth; on iOS, RNodes found by a three second scan are, so a
    radio switched on later needs **Refresh**.
 3. Enter the frequency, bandwidth, spreading factor, coding rate and transmit
    power, the same on both radios. There are no defaults, so use only values you
@@ -454,7 +461,7 @@ lock file changes unless you changed a dependency.
 
 A desktop build for testing against phones, built and tried on x86-64 Ubuntu
 24.04. It has push-to-talk and calls through a server, and push-to-talk over an
-[RNode radio](#over-an-rnode-radio) on USB, not Bluetooth.
+[RNode radio](#over-an-rnode-radio) on USB or Bluetooth LE.
 
 Releases after v0.5.0 attach it as `rmobl-linux-x64-<version>.tar.gz`, so
 nothing has to be built: extract it and follow its `README.txt`. It needs glibc
@@ -486,6 +493,8 @@ build/linux/x64/release/bundle/rmobl
 `flutter run -d linux` runs a debug build. Audio goes to the system's default
 microphone and speaker through PulseAudio, or PipeWire standing in for it.
 
+- **Bluetooth radios** go through BlueZ, Linux's Bluetooth service. Pair the
+  radio first, in the desktop's Bluetooth settings or with `bluetoothctl`.
 - **USB radios** need your user to be in the `dialout` group. Every USB serial
   port is listed, whether or not it is a radio, so choose the right one.
 - **Use headphones for calls.** There is no echo cancellation here, so with

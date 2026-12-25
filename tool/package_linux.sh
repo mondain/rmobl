@@ -32,8 +32,9 @@ Run it from this folder, or from anywhere by its full path:
     ./rmobl
 
 Calls and push-to-talk need a Reticulum node to connect to, or for push-to-talk
-an RNode radio on USB. For a radio, add yourself to the dialout group, then log
-out and in:
+an RNode radio on USB or Bluetooth. Pair a Bluetooth radio first, in the
+system's Bluetooth settings. For a USB radio, add yourself to the dialout group,
+then log out and in:
 
     sudo usermod -aG dialout \$USER
 
