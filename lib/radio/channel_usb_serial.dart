@@ -8,7 +8,8 @@ import 'serial_devices.dart';
 const _methods = MethodChannel('org.gregoire.rmobl/usb');
 const _data = EventChannel('org.gregoire.rmobl/usb/data');
 
-/// USB serial devices, through UsbSerial.kt. One is open at a time.
+/// USB serial devices, through UsbSerial.kt on Android and the runner on Linux.
+/// One is open at a time.
 class ChannelUsbSerial implements SerialDevices {
   const ChannelUsbSerial();
 
@@ -35,6 +36,10 @@ class ChannelUsbSerial implements SerialDevices {
         'gone' => missing,
         'permission' => 'USB permission was refused',
         'driver' => 'This USB device is not supported',
+        // Linux only.
+        'access' =>
+          'No access to the port. Add your user to the dialout group.',
+        'busy' => 'Another program is using the USB device',
         _ => 'Could not open the USB device',
       });
     }

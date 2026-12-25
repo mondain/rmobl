@@ -3,7 +3,8 @@
 A voice app for [Reticulum](https://github.com/markqvist/Reticulum), built
 with [Flutter](https://github.com/flutter/flutter). It has live push-to-talk
 and two-way calls between RMobl installs through a Reticulum node on TCP, both
-tried between Android and iOS devices.
+tried between Android and iOS devices. A [Linux desktop build](#linux) can
+stand in as one end when testing.
 
 It is early software, and RMobl does not yet talk to Sideband or LXST.
 
@@ -13,17 +14,17 @@ one short indoor test.
 
 ## What works
 
-| Feature | Android | Web | iOS |
-| --- | --- | --- | --- |
-| Push-to-talk with live audio | Yes | Simulated | Yes |
-| Two-way calls through a server | Tried briefly | Simulated | Tried briefly |
-| Contacts and appearance | Yes | Yes | Yes |
-| Saved identity, import and export | Yes | No | Built, not yet tried |
-| Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly |
-| Push-to-talk connection over a USB RNode | Built, not yet tried | No | No |
-| Voice over an RNode | Tried briefly | No | Tried briefly |
-| Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No |
-| Device tests (audio, TCP announces) | Yes | No | Built, not yet tried |
+| Feature | Android | Web | iOS | Linux |
+| --- | --- | --- | --- | --- |
+| Push-to-talk with live audio | Yes | Simulated | Yes | Built, not yet tried by ear |
+| Two-way calls through a server | Tried briefly | Simulated | Tried briefly | Tried briefly |
+| Contacts and appearance | Yes | Yes | Yes | Built, not yet tried |
+| Saved identity, import and export | Yes | No | Built, not yet tried | Built, not yet tried |
+| Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly | No |
+| Push-to-talk connection over a USB RNode | Built, not yet tried | No | No | Tried briefly |
+| Voice over an RNode | Tried briefly | No | Tried briefly | Tried briefly |
+| Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No | No |
+| Device tests (audio, TCP announces) | Yes | No | Built, not yet tried | Yes |
 
 Push-to-talk has been tried by hand between Android and iOS devices through a
 Reticulum node reached over Wi-Fi, and between a Pixel 10 Pro XL and a Pixel 4
@@ -34,6 +35,9 @@ Calls have been tried by hand between an iPhone and a moto g power (2026), with
 audio heard in both directions. With version 0.4.0, a call of about three
 minutes between a Pixel 10 Pro XL and the moto connected, carried data both ways
 and hung up cleanly on both; nobody listened to its audio.
+
+Calls between the Linux build and a phone have also been tried by hand, and
+worked by ear.
 
 The same two phones then called each other through a public server across the
 internet, both on Wi-Fi, and used push-to-talk through it, with speech fine in
@@ -59,7 +63,7 @@ those from source.
 ## Push-to-talk
 
 Two phones running RMobl can talk, half-duplex. They need Android 7 or newer,
-or iOS 15 or newer. They reach each other through a Reticulum node, as described
+or iOS 15 or newer; a Linux computer can be either of the two. They reach each other through a Reticulum node, as described
 here. Android can instead use [an RNode radio](#over-an-rnode-radio).
 
 ### Set up a node
@@ -215,7 +219,7 @@ called as soon as it is heard.
 ## Over an RNode radio
 
 On Android, push-to-talk can use an RNode LoRa radio, on USB or Bluetooth LE,
-in place of a server. On iOS it can use one over Bluetooth LE only. It finds and links peers, and carries voice where the
+in place of a server. On iOS it can use one over Bluetooth LE only, and on Linux over USB only. It finds and links peers, and carries voice where the
 radio settings allow.
 
 **Voice over radio has had one short indoor test**, by ear, with the phones,
@@ -239,10 +243,17 @@ Reticulum-C's `rnode` mode, at 915 MHz, 500 kHz, spreading factor 8, coding rate
 disconnecting, linked again after reconnecting, and a connection cancelled while
 it was being made did not stop the next one. A new caller was accepted from the
 prompt. Not tried: range, a long session, a radio switched off or out of reach,
-and a peer that vanishes without saying so. **USB** has only been tested in
-software.
+and a peer that vanishes without saying so. **USB** on Android has only been
+tested in software.
 
-Each phone needs its own radio, in range of the other's. A stock RNode needs
+**Linux, USB** has had one short bench test: a Heltec on USB, against a moto g
+power (2026) with a Bluetooth RNode, at the settings above. The two listed and
+linked each other, and a 6 second press from each side was received and played by
+the other. Push-to-talk over radio was then tried by hand from the Linux window,
+and speech was heard clearly in both directions. A LilyGo T-Echo on USB was
+opened and configured, with no peer.
+
+Each phone or computer needs its own radio, in range of the other's. A stock RNode needs
 firmware 1.52 or newer. A board running
 [Reticulum-C](https://github.com/mondain/reticulum-c) must be set to
 `mode rnode`.
@@ -358,6 +369,8 @@ another phone with a backup:
 - On iOS it is kept in the Keychain for this device only, readable while the
   phone is unlocked. Keychain items can outlive the app, so do not count on
   uninstalling to remove it.
+- On Linux it is in `~/.local/share/org.gregoire.rmobl/ptt_identity`, readable
+  only by your user. It is not encrypted.
 
 Anyone with the private key can impersonate you and read what is sent to you.
 
@@ -436,6 +449,37 @@ Use [Flutter](https://github.com/flutter/flutter) 3.47.0 with
 [Dart](https://github.com/dart-lang/sdk) 3.13, the version CI uses. Another
 Flutter version can rewrite `pubspec.lock` so that CI fails, so do not commit
 lock file changes unless you changed a dependency.
+
+### Linux
+
+A desktop build for testing against phones, built and tried on x86-64 Ubuntu
+24.04. It has push-to-talk and calls through a server, and push-to-talk over an
+[RNode radio](#over-an-rnode-radio) on USB, not Bluetooth. It needs:
+
+```sh
+sudo apt install clang cmake ninja-build pkg-config git libgtk-3-dev libpulse-dev
+flutter build linux
+build/linux/x64/release/bundle/rmobl
+```
+
+`flutter run -d linux` runs a debug build. Audio goes to the system's default
+microphone and speaker through PulseAudio, or PipeWire standing in for it.
+
+- **USB radios** need your user to be in the `dialout` group. Every USB serial
+  port is listed, whether or not it is a radio, so choose the right one.
+- **Use headphones for calls.** There is no echo cancellation here, so with
+  speakers the other side hears itself.
+- **Speaker** on the call screen does nothing: choose the output in the system's
+  sound settings.
+- Losing focus stops push-to-talk, and minimizing the window disconnects.
+- Two copies on one computer need different identities. Start the second with
+  `XDG_DATA_HOME=/some/other/directory`.
+
+`tool/test_linux_audio.sh` tests the audio code against a temporary silent
+device; it needs `pactl`. The [device tests](#device-tests) under
+`integration_test/` run with `flutter test <file> -d linux`, one file at a time.
+They use the real microphone, speaker and saved identity unless you set
+`PULSE_SINK`, `PULSE_SOURCE` and `XDG_DATA_HOME`.
 
 ### Android
 
