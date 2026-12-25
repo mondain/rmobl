@@ -9,9 +9,11 @@ import hmac
 import json
 import os
 import queue
+import secrets
 import select
 import threading
 import time
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import RNS
@@ -259,6 +261,11 @@ class Session:
         for peer in [p for p in self.peers if now - self.heard_at[p] >= SILENT]:
             self._forget(peer, "is no longer reachable.")
         self._changed()
+
+    def close(self):
+        """Goes away at once, as when the plugin is stopped."""
+        if self.present:
+            self._leave()
 
     def state(self):
         if self.receiving:
@@ -1022,3 +1029,153 @@ if (!audioWorks) {
 </body>
 </html>
 """
+
+
+class AcceptList:
+    """The destinations that are accepted without asking, kept in a file."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def load(self):
+        try:
+            with open(self.path) as file:
+                return set(json.load(file))
+        except (OSError, ValueError, TypeError):
+            return set()
+
+    def save(self, peers):
+        with open(self.path, "w") as file:
+            json.dump(sorted(peers), file)
+
+
+def load_secret(folder):
+    """What the page's address holds, made on first use."""
+    path = os.path.join(folder, "secret")
+    try:
+        with open(path) as file:
+            if secret := file.read().strip():
+                return secret
+    except OSError:
+        pass
+    secret = secrets.token_urlsafe(32)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        file.write(secret)
+    return secret
+
+
+class RmoblPttPlugin(SidebandServicePlugin):
+    service_name = "rmobl_ptt"
+    port = PORT
+    # Android's notification for the page.
+    _NOTIFICATION = 8765
+
+    def start(self):
+        self.web = self.net = self.session = None
+        try:
+            # Kept with Reticulum's own, which on Android is private to
+            # Sideband, unlike the plugin folder.
+            folder = os.path.join(RNS.Reticulum.storagepath, "rmobl_ptt")
+            identity = load_identity(folder)
+            lock = threading.RLock()
+            web = Web(None, lock, load_secret(folder), self.port)
+            web.start()
+            self.web = web
+            self.net = RnsNet(identity)
+            self.session = web.session = Session(
+                self.net, web, time.monotonic, AcceptList(os.path.join(folder, "accept.json"))
+            )
+            self.net.bind(self.session, lock)
+            RNS.log(f"RMobl PTT: open {web.url}")
+            self.open_page(web.url)
+        except Exception as error:
+            RNS.log(f"RMobl PTT could not start: {error}", RNS.LOG_ERROR)
+            self.notify(f"Could not start: {error}")
+            self._close()
+        super().start()
+
+    def stop(self):
+        self._close()
+        if RNS.vendor.platformutils.is_android():
+            self._cancel_notification()
+        super().stop()
+
+    def _close(self):
+        if self.session:
+            with self.net.lock:
+                self.session.close()
+        if self.web:
+            self.web.stop()
+        if self.net:
+            self.net.close()
+        self.web = self.net = self.session = None
+
+    def open_page(self, url):
+        if RNS.vendor.platformutils.is_android():
+            self.notify("Tap to open the talk page.", url)
+        else:
+            webbrowser.open(url)
+
+    def notify(self, text, url=None):
+        """Says something in an Android notification; tapping it opens url.
+
+        A link needs no code here to be opened, unlike a notification button.
+        """
+        if not RNS.vendor.platformutils.is_android():
+            return
+        try:
+            from jnius import autoclass
+
+            String = autoclass("java.lang.String")
+            NotificationManager = autoclass("android.app.NotificationManager")
+            service = autoclass("org.kivy.android.PythonService").mService
+            manager = self._manager(service)
+            manager.createNotificationChannel(
+                autoclass("android.app.NotificationChannel")(
+                    "rmobl_ptt",
+                    String("RMobl push-to-talk"),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                )
+            )
+            builder = autoclass("android.app.Notification$Builder")(service, "rmobl_ptt")
+            builder.setContentTitle(String("RMobl push-to-talk"))
+            builder.setContentText(String(text))
+            builder.setSmallIcon(service.getApplicationInfo().icon)
+            if url:
+                Intent = autoclass("android.content.Intent")
+                PendingIntent = autoclass("android.app.PendingIntent")
+                intent = Intent(Intent.ACTION_VIEW, autoclass("android.net.Uri").parse(url))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                builder.setContentIntent(
+                    PendingIntent.getActivity(
+                        service,
+                        0,
+                        intent,
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                )
+            manager.notify(self._NOTIFICATION, builder.build())
+        except Exception as error:
+            RNS.log(f"RMobl PTT could not notify: {error}", RNS.LOG_ERROR)
+
+    @staticmethod
+    def _manager(service):
+        from jnius import autoclass, cast
+
+        Context = autoclass("android.content.Context")
+        return cast(
+            "android.app.NotificationManager",
+            service.getSystemService(Context.NOTIFICATION_SERVICE),
+        )
+
+    def _cancel_notification(self):
+        try:
+            from jnius import autoclass
+
+            service = autoclass("org.kivy.android.PythonService").mService
+            self._manager(service).cancel(self._NOTIFICATION)
+        except Exception as error:
+            RNS.log(f"RMobl PTT: {error}", RNS.LOG_ERROR)
+
+
+plugin_class = RmoblPttPlugin
