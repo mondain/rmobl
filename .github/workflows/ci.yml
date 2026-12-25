@@ -110,3 +110,14 @@ jobs:
           for test in native_libraries audio ptt ptt_identity tcp; do
             xvfb-run -a flutter test "integration_test/${test}_test.dart" -d linux
           done
+      # Last, so that only a tested build is offered for download. The release
+      # workflow attaches this file.
+      - name: Package the Linux app
+        run: |
+          tool/package_linux.sh
+          tool/check_linux_package.sh build/rmobl-linux-x64-*.tar.gz
+      - uses: actions/upload-artifact@v5
+        with:
+          name: rmobl-linux-x64
+          path: build/rmobl-linux-x64-*.tar.gz
+          if-no-files-found: error

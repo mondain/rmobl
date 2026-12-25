@@ -41,6 +41,11 @@ jobs:
           sudo apt-get install -y emscripten
           tool/build_web_native.sh
       - run: flutter build web --wasm --no-web-resources-cdn
+      # Built and tested by the CI job above.
+      - uses: actions/download-artifact@v5
+        with:
+          name: rmobl-linux-x64
+          path: linux-package
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,7 +54,8 @@ jobs:
           tar -C build/web -czf "$archive" .
           prerelease=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" "$archive" \
+            "linux-package/rmobl-linux-x64-${GITHUB_REF_NAME#v}.tar.gz" --verify-tag \
             --title "RMobl ${GITHUB_REF_NAME#v}" --generate-notes "${prerelease[@]}"
 
   # A release published with the workflow token starts no other workflow, so

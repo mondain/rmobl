@@ -48,8 +48,8 @@ The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
 the device tests, calls arrived in v0.4.0 and the Linux build in v0.5.0. The
 [privacy policy](https://mondain.github.io/rmobl/privacy.html) is published with
-the web app. Releases do not include Android, iOS or Linux packages, so
-build those from source.
+the web app. Releases after v0.5.0 include a [Linux package](#linux). Releases
+do not include Android or iOS packages, so build those from source.
 
 - [Push-to-talk](#push-to-talk)
 - [Over an RNode radio](#over-an-rnode-radio)
@@ -454,7 +454,28 @@ lock file changes unless you changed a dependency.
 
 A desktop build for testing against phones, built and tried on x86-64 Ubuntu
 24.04. It has push-to-talk and calls through a server, and push-to-talk over an
-[RNode radio](#over-an-rnode-radio) on USB, not Bluetooth. It needs:
+[RNode radio](#over-an-rnode-radio) on USB, not Bluetooth.
+
+Releases after v0.5.0 attach it as `rmobl-linux-x64-<version>.tar.gz`, so
+nothing has to be built: extract it and follow its `README.txt`. It needs glibc
+2.38 or newer, as on Ubuntu 24.04.
+
+What to know about the package:
+
+- **x86-64 only.** There is no ARM build, so it does not run on a Raspberry Pi.
+- **Ubuntu 22.04 and older cannot run it**, nor can other systems with an older
+  glibc. Building from source on such a system has not been tried.
+- It needs GTK 3, OpenGL ES and PulseAudio or PipeWire. Desktop installs
+  usually have them; on a bare Ubuntu 24.04:
+  `sudo apt install libgtk-3-0t64 libpulse0 libegl1 libgles2`.
+- It is an archive, not an installer: it adds no menu entry and does not update
+  itself.
+- It includes Codec2, which is under the LGPL 2.1, as a separate library,
+  `lib/librmobl_codec2.so`, that can be replaced. The license is included; the
+  source is not, but is version 1.2.0 from
+  <https://github.com/drowe67/codec2>, built by `native/CMakeLists.txt`.
+
+To build it yourself:
 
 ```sh
 sudo apt install clang cmake ninja-build pkg-config git libgtk-3-dev libpulse-dev
@@ -671,14 +692,19 @@ git push origin v0.5.0
 
 Pushing the tag is the release: there is no draft or approval step. The
 release workflow checks that the tag matches `pubspec.yaml`, runs the CI
-tests, publishes a GitHub release with the web build attached, and deploys that
-build to <https://mondain.github.io/rmobl/>. If a check fails, nothing is
-published. Edit the release afterwards to add notes to the generated list.
+tests, publishes a GitHub release with the web build and the Linux package
+attached, and deploys the web build to <https://mondain.github.io/rmobl/>. If a
+check fails, nothing is published. Edit the release afterwards to add notes to
+the generated list.
 
 A version with a suffix, such as `0.3.0-rc.1`, is published as a prerelease
 and not deployed. Android and iOS packages are not attached because release
-signing is not set up, and no Linux package is built for releases. To redeploy a release, run the **Pages** workflow from
+signing is not set up. To redeploy a release, run the **Pages** workflow from
 its tag.
+
+The Linux package is the one the CI job built and tested, packed by
+`tool/package_linux.sh`. It is built on Ubuntu 24.04, which sets the oldest
+system it runs on.
 
 ## License
 
