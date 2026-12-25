@@ -701,8 +701,8 @@ To release, merge the version change into `main`, then tag that commit with
 `v` followed by the version without the build number:
 
 ```sh
-git tag -a v0.6.0 -m "RMobl 0.6.0"
-git push origin v0.6.0
+git tag -a v0.7.0 -m "RMobl 0.7.0"
+git push origin v0.7.0
 ```
 
 Pushing the tag is the release: there is no draft or approval step. The
