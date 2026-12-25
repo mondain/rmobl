@@ -30,9 +30,16 @@ Reticulum node reached over Wi-Fi, and between a Pixel 10 Pro XL and a Pixel 4
 XL, with the node on a computer reached over USB. Other networks have not been
 tried, and neither has anything marked "Built, not yet tried".
 
+Calls have been tried by hand between an iPhone and a moto g power (2026), with
+audio heard in both directions. With version 0.4.0, a call of about three
+minutes between a Pixel 10 Pro XL and the moto connected, carried data both ways
+and hung up cleanly on both; nobody listened to its audio.
+
 The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
-the device tests. Releases do not include Android or iOS packages, so build
+the device tests, and calls arrived in v0.4.0. The
+[privacy policy](https://mondain.github.io/rmobl/privacy.html) is published with
+the web app. Releases do not include Android or iOS packages, so build
 those from source.
 
 - [Push-to-talk](#push-to-talk)
@@ -608,8 +615,8 @@ To release, merge the version change into `main`, then tag that commit with
 `v` followed by the version without the build number:
 
 ```sh
-git tag -a v0.3.0 -m "RMobl 0.3.0"
-git push origin v0.3.0
+git tag -a v0.4.0 -m "RMobl 0.4.0"
+git push origin v0.4.0
 ```
 
 Pushing the tag is the release: there is no draft or approval step. The

@@ -58,7 +58,8 @@ identity and contacts: export the identity before doing that.
 
 ## Before submitting
 
-- Deploy a release, so that the privacy policy's address works.
+- Check that the [privacy policy](https://mondain.github.io/rmobl/privacy.html)
+  still says what the app does. It is deployed with each release, from v0.4.0.
 - Raise the build number in `pubspec.yaml` for every upload.
 - A personal developer account created after 13 November 2023 must run a closed
   test with at least 12 testers for 14 days before it can publish to

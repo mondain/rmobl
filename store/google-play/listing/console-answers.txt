@@ -12,7 +12,7 @@ Website: https://github.com/mondain/rmobl
 
 PRIVACY POLICY
 https://mondain.github.io/rmobl/privacy.html
-(Live once a release containing web/privacy.html has been deployed.)
+(Live since v0.4.0. Each release deploys it from web/privacy.html.)
 
 APP ACCESS
 All functionality is available without an account. Note for the reviewer: two
