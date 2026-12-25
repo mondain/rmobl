@@ -7,8 +7,8 @@ import 'package:rmobl/ptt/ptt_platform.dart';
 void main() {
   test('Linux can talk live', () => expect(defaultPtt(), isNotNull));
 
-  test('Linux offers USB radios and no Bluetooth ones', () {
+  test('Linux offers USB and Bluetooth radios', () {
     expect(defaultSerialDevices(), isNotNull);
-    expect(defaultBluetoothDevices(), isNull);
+    expect(defaultBluetoothDevices(), isNotNull);
   });
 }

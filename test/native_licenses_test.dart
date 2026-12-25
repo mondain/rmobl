@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rmobl/native_licenses.dart';
@@ -20,5 +22,25 @@ void main() {
     expect(texts['libopus'], contains('Xiph.Org'));
     expect(texts['usb-serial-for-android'], contains('Mike Wakerly'));
     expect(texts['Codec2'], contains('LESSER GENERAL PUBLIC LICENSE'));
+  });
+
+  test('says where the source of each MPL library is', () async {
+    registerNativeLicenses();
+    final lock = File('pubspec.lock').readAsStringSync();
+
+    for (final package in ['bluez', 'dbus']) {
+      final version = RegExp(
+        '\n  $package:\n(?:    .*\n)*?    version: "([^"]+)"',
+      ).firstMatch(lock)![1]!;
+      final texts = <String>[
+        await for (final entry in LicenseRegistry.licenses)
+          if (entry.packages.contains(package))
+            entry.paragraphs.map((p) => p.text).join(' '),
+      ];
+      expect(
+        texts.join(' '),
+        contains('https://pub.dev/packages/$package/versions/$version'),
+      );
+    }
   });
 }

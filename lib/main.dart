@@ -485,6 +485,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
           'to, through the server or radio you choose. The full policy:',
         ),
         const SelectableText('https://mondain.github.io/rmobl/privacy.html'),
+        const SizedBox(height: 12),
+        const Text(
+          'RMobl is open source under the MIT license. View licenses lists '
+          'the libraries it uses. Source:',
+        ),
+        const SelectableText('https://github.com/mondain/rmobl'),
         if (native != null) ...[
           const SizedBox(height: 12),
           Text('Reticulum-C: ${describe(native.reticulum)}'),

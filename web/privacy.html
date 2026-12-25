@@ -17,8 +17,8 @@
 </head>
 <body>
   <h1>RMobl privacy policy</h1>
-  <p>Effective 24 December 2026. This policy covers the RMobl app for Android
-  and iOS and its web version.</p>
+  <p>Effective 25 December 2026. This policy covers the RMobl app for Android,
+  iOS and Linux and its web version.</p>
 
   <h2>Summary</h2>
   <p>RMobl has no accounts, advertising or analytics. Its developer runs no
@@ -30,13 +30,16 @@
     a call. The audio is sent to the person you are talking to, encrypted
     between your two devices, and is not recorded or kept.</li>
     <li><strong>Identity key.</strong> The app creates a key on your device that
-    gives it its Reticulum destination. It stays on the device and is left out
-    of backups. It leaves the device only if you export it.</li>
+    gives it its Reticulum destination. On Android and iOS it stays on the device
+    and is left out of backups. On Linux it is an unencrypted file that only your
+    user account can read, and your own backups may include it. RMobl sends it
+    nowhere: it leaves the device only if you export it, or through such a
+    backup.</li>
     <li><strong>Contacts and settings.</strong> The names and destinations you
     save in RMobl, your appearance choice and your last connection are stored on
     your device. RMobl does not read your phone's contacts. If you have your
     device's backup turned on, your platform may include these in it.</li>
-    <li><strong>Nearby devices and USB.</strong> Used only to connect to a radio
+    <li><strong>Nearby devices, Bluetooth and USB.</strong> Used only to connect to a radio
     you choose.</li>
   </ul>
 
@@ -55,7 +58,8 @@
   Data on your device stays until you delete it. Delete a contact in the app, or
   clear the app's data or uninstall it to remove everything on Android. On iOS
   the identity key is kept in the Keychain and may survive uninstalling;
-  importing another identity replaces it.</p>
+  importing another identity replaces it. On Linux, delete the folder
+  <code>~/.local/share/org.gregoire.rmobl</code> to remove everything.</p>
 
   <h2>Changes and contact</h2>
   <p>Changes are published on this page with a new date. For questions, open an

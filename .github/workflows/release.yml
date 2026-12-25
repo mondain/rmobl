@@ -55,7 +55,8 @@ jobs:
           prerelease=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "$archive" \
-            "linux-package/rmobl-linux-x64-${GITHUB_REF_NAME#v}.tar.gz" --verify-tag \
+            "linux-package/rmobl-linux-x64-${GITHUB_REF_NAME#v}.tar.gz" \
+            linux-package/codec2-1.2.0-source.tar.gz --verify-tag \
             --title "RMobl ${GITHUB_REF_NAME#v}" --generate-notes "${prerelease[@]}"
 
   # A release published with the workflow token starts no other workflow, so

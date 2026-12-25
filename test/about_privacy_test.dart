@@ -35,5 +35,6 @@ void main() {
       find.text('https://mondain.github.io/rmobl/privacy.html'),
       findsOneWidget,
     );
+    expect(find.text('https://github.com/mondain/rmobl'), findsOneWidget);
   });
 }

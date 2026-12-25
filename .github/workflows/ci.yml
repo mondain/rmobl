@@ -119,5 +119,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: rmobl-linux-x64
-          path: build/rmobl-linux-x64-*.tar.gz
+          path: |
+            build/rmobl-linux-x64-*.tar.gz
+            build/codec2-1.2.0-source.tar.gz
           if-no-files-found: error
