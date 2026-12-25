@@ -21,8 +21,8 @@ one short indoor test.
 | Contacts and appearance | Yes | Yes | Yes | Built, not yet tried |
 | Saved identity, import and export | Yes | No | Built, not yet tried | Built, not yet tried |
 | Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly | No |
-| Push-to-talk connection over a USB RNode | Built, not yet tried | No | No | Tried once, not by ear |
-| Voice over an RNode | Tried briefly | No | Tried briefly | Tried once, not by ear |
+| Push-to-talk connection over a USB RNode | Built, not yet tried | No | No | Tried briefly |
+| Voice over an RNode | Tried briefly | No | Tried briefly | Tried briefly |
 | Announces through a USB radio (**Radio** screen) | No | Chrome and Edge | No | No |
 | Device tests (audio, TCP announces) | Yes | No | Built, not yet tried | Yes |
 
@@ -246,8 +246,9 @@ tested in software.
 **Linux, USB** has had one short bench test: a Heltec on USB, against a moto g
 power (2026) with a Bluetooth RNode, at the settings above. The two listed and
 linked each other, and a 6 second press from each side was received and played by
-the other. Nobody listened, so how it sounds is not known. A LilyGo T-Echo on
-USB was opened and configured, with no peer.
+the other. Push-to-talk over radio was then tried by hand from the Linux window,
+and speech was heard clearly in both directions. A LilyGo T-Echo on USB was
+opened and configured, with no peer.
 
 Each phone or computer needs its own radio, in range of the other's. A stock RNode needs
 firmware 1.52 or newer. A board running
