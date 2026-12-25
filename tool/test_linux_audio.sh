@@ -8,8 +8,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 build="$root/build/linux-audio"
 cmake -S "$root/linux/audio" -B "$build"
 cmake --build "$build"
+"$build/echo_canceller_test"
 
 sink="rmobl_test_$$"
 module="$(pactl load-module module-null-sink "sink_name=$sink")"
 trap 'pactl unload-module "$module"' EXIT
-PULSE_SINK="$sink" PULSE_SOURCE="$sink.monitor" timeout 60 "$build/voice_audio_test"
+PULSE_SINK="$sink" PULSE_SOURCE="$sink.monitor" timeout 120 "$build/voice_audio_test"

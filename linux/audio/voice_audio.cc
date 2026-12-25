@@ -1,5 +1,7 @@
 #include "voice_audio.h"
 
+#include "echo_canceller.h"
+
 #include <pulse/simple.h>
 
 #include <atomic>
@@ -41,6 +43,12 @@ Stream Open(pa_stream_direction_t direction, const char* name) {
 }  // namespace
 
 struct VoiceAudio::Impl {
+  // There while a call is on. The playback and capture threads read it.
+  std::shared_ptr<EchoCanceller> canceller;
+  std::shared_ptr<EchoCanceller> Canceller() {
+    return std::atomic_load(&canceller);
+  }
+
   struct Capture {
     Stream stream;
     std::atomic<bool> running{true};
@@ -69,7 +77,7 @@ struct VoiceAudio::Impl {
   std::unique_ptr<Playback> playback;
   std::unique_ptr<Ringing> ringing;
 
-  static void Play(Playback* target) {
+  static void Play(Impl* engine, Playback* target) {
     bool complete = false;
     std::unique_lock<std::mutex> guard(target->lock);
     while (!target->aborted) {
@@ -77,6 +85,9 @@ struct VoiceAudio::Impl {
         Frame frame = std::move(target->queue.front());
         target->queue.pop_front();
         guard.unlock();
+        if (auto canceller = engine->Canceller()) {
+          canceller->Played(frame.data(), frame.size());
+        }
         const bool written = pa_simple_write(target->stream.get(), frame.data(),
                                              frame.size(), nullptr) >= 0;
         guard.lock();
@@ -154,13 +165,17 @@ bool VoiceAudio::StartCapture(std::function<void(Frame)> frame,
   started->stream = Open(PA_STREAM_RECORD, "Microphone");
   if (!started->stream) return false;
   Impl::Capture* target = started.get();
-  started->thread = std::thread([target, frame, failed] {
+  Impl* engine = impl_.get();
+  started->thread = std::thread([engine, target, frame, failed] {
     while (target->running) {
       Frame heard(kFrameBytes);
       if (pa_simple_read(target->stream.get(), heard.data(), heard.size(),
                          nullptr) < 0) {
         if (target->running) failed();
         return;
+      }
+      if (auto canceller = engine->Canceller()) {
+        canceller->Heard(heard.data(), heard.size());
       }
       if (target->running) frame(std::move(heard));
     }
@@ -181,7 +196,7 @@ bool VoiceAudio::StartPlayback() {
   auto started = std::make_unique<Impl::Playback>();
   started->stream = Open(PA_STREAM_PLAYBACK, "Voice");
   if (!started->stream) return false;
-  started->thread = std::thread(Impl::Play, started.get());
+  started->thread = std::thread(Impl::Play, impl_.get(), started.get());
   impl_->playback = std::move(started);
   return true;
 }
@@ -216,6 +231,12 @@ void VoiceAudio::StopPlayback() {
   }
   impl_->playback->thread.join();
   impl_->playback.reset();
+}
+
+void VoiceAudio::SetCallAudio(bool on) {
+  std::shared_ptr<EchoCanceller> canceller;
+  if (on) canceller = EchoCanceller::Create();
+  std::atomic_store(&impl_->canceller, std::move(canceller));
 }
 
 void VoiceAudio::Ring() { impl_->StartRinging(50, 50); }

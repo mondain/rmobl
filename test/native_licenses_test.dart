@@ -22,6 +22,11 @@ void main() {
     expect(texts['libopus'], contains('Xiph.Org'));
     expect(texts['usb-serial-for-android'], contains('Mike Wakerly'));
     expect(texts['Codec2'], contains('LESSER GENERAL PUBLIC LICENSE'));
+    expect(texts['WebRTC audio processing'], contains('The WebRTC project'));
+    expect(texts['WebRTC audio processing'], contains('patent license'));
+    expect(texts['WebRTC audio processing'], contains('Julien Pommier'));
+    expect(texts['WebRTC audio processing'], contains('Takuya OOURA'));
+    expect(texts['Abseil'], contains('Apache License'));
   });
 
   test('says where the source of each MPL library is', () async {

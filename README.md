@@ -486,7 +486,7 @@ What to know about the package:
 To build it yourself:
 
 ```sh
-sudo apt install clang cmake ninja-build pkg-config git libgtk-3-dev libpulse-dev
+sudo apt install clang cmake ninja-build pkg-config git libgtk-3-dev libpulse-dev meson
 flutter build linux
 build/linux/x64/release/bundle/rmobl
 ```
@@ -498,16 +498,21 @@ microphone and speaker through PulseAudio, or PipeWire standing in for it.
   radio first, in the desktop's Bluetooth settings or with `bluetoothctl`.
 - **USB radios** need your user to be in the `dialout` group. Every USB serial
   port is listed, whether or not it is a radio, so choose the right one.
-- **Use headphones for calls.** There is no echo cancellation here, so with
-  speakers the other side hears itself.
+- **Echo cancellation in calls** is WebRTC's AEC3, from
+  [webrtc-audio-processing](https://freedesktop.org/software/pulseaudio/webrtc-audio-processing/)
+  2.1, which the build downloads, checks and builds with meson, along with the
+  Abseil library it needs. It is on from the start of a call to its end; not
+  in push-to-talk, and without noise suppression. It has been tried only with
+  test sound, not in a call by ear, so use headphones if the other side hears
+  itself.
 - **Speaker** on the call screen does nothing: choose the output in the system's
   sound settings.
 - Losing focus stops push-to-talk, and minimizing the window disconnects.
 - Two copies on one computer need different identities. Start the second with
   `XDG_DATA_HOME=/some/other/directory`.
 
-`tool/test_linux_audio.sh` tests the audio code against a temporary silent
-device; it needs `pactl`. The [device tests](#device-tests) under
+`tool/test_linux_audio.sh` tests the echo canceller with synthetic audio, and
+the audio code against a temporary silent device; it needs `pactl`. The [device tests](#device-tests) under
 `integration_test/` run with `flutter test <file> -d linux`, one file at a time.
 They use the real microphone, speaker and saved identity unless you set
 `PULSE_SINK`, `PULSE_SOURCE` and `XDG_DATA_HOME`.

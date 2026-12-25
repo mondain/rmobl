@@ -38,7 +38,8 @@ then log out and in:
 
     sudo usermod -aG dialout \$USER
 
-Use headphones for calls: there is no echo cancellation.
+Calls have echo cancellation (WebRTC AEC3). It has had little testing, so use
+headphones if the other side hears itself.
 
 Setup and full documentation:
 https://github.com/mondain/rmobl/tree/v$version#readme
