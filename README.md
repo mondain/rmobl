@@ -50,7 +50,7 @@ The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
 the device tests, calls arrived in v0.4.0 and the Linux build in v0.5.0. The
 [privacy policy](https://mondain.github.io/rmobl/privacy.html) is published with
-the web app. Releases after v0.5.0 include a [Linux package](#linux). Releases
+the web app. Releases from v0.6.0 include a [Linux package](#linux). Releases
 do not include Android or iOS packages, so build those from source.
 
 - [Push-to-talk](#push-to-talk)
@@ -465,7 +465,7 @@ A desktop build for testing against phones, built and tried on x86-64 Ubuntu
 24.04. It has push-to-talk and calls through a server, and push-to-talk over an
 [RNode radio](#over-an-rnode-radio) on USB or Bluetooth LE.
 
-Releases after v0.5.0 attach it as `rmobl-linux-x64-<version>.tar.gz`, so
+Releases from v0.6.0 attach it as `rmobl-linux-x64-<version>.tar.gz`, so
 nothing has to be built: extract it and follow its `README.txt`. It needs glibc
 2.38 or newer, as on Ubuntu 24.04.
 
@@ -696,8 +696,8 @@ To release, merge the version change into `main`, then tag that commit with
 `v` followed by the version without the build number:
 
 ```sh
-git tag -a v0.5.0 -m "RMobl 0.5.0"
-git push origin v0.5.0
+git tag -a v0.6.0 -m "RMobl 0.6.0"
+git push origin v0.6.0
 ```
 
 Pushing the tag is the release: there is no draft or approval step. The
