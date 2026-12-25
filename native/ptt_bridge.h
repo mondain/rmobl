@@ -33,7 +33,10 @@ enum rmobl_ptt_event {
     RMOBL_PTT_PAYLOAD,  /* data: bytes the peer sent over the link */
     RMOBL_PTT_INCOMING, /* data: the destination of a peer that called */
     RMOBL_PTT_PEER_HERE, /* data: the destination of a peer that says it is there */
-    RMOBL_PTT_PEER_LEFT  /* data: the destination of a peer that says it is leaving */
+    RMOBL_PTT_PEER_LEFT, /* data: the destination of a peer that says it is leaving */
+    RMOBL_PTT_MESSAGE,   /* no data: take it with rmobl_ptt_message_take() */
+    RMOBL_PTT_DELIVERED, /* data: the id of a sent message, 4 bytes big endian */
+    RMOBL_PTT_FAILED     /* data: the id of a message that was not confirmed */
 };
 
 /* Writes a new private identity for the host to keep. */
@@ -76,6 +79,46 @@ RMOBL_NODE_API int rmobl_ptt_send(rmobl_ptt *ptt, const uint8_t *payload, size_t
 RMOBL_NODE_API int rmobl_ptt_input(rmobl_ptt *ptt, const uint8_t *packet, size_t size,
     uint64_t unix_seconds, uint64_t now_ms);
 RMOBL_NODE_API int rmobl_ptt_tick(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms);
+
+/* Private messages, to and from "lxmf.delivery" destinations. A whole message
+ * is the recipient, the sender, the sender's signature and the payload; the
+ * host makes and reads the payload. */
+#define RMOBL_MESSAGE_CAPACITY 16384
+#define RMOBL_SIGNATURE_SIZE 64
+
+/* Lets this instance receive messages. Announces for it carry app_data. */
+RMOBL_NODE_API int rmobl_ptt_messaging_start(rmobl_ptt *ptt, const uint8_t *app_data,
+    size_t size);
+RMOBL_NODE_API int rmobl_ptt_messaging_destination(const rmobl_ptt *ptt,
+    uint8_t destination[RMOBL_DESTINATION_SIZE]);
+RMOBL_NODE_API int rmobl_ptt_messaging_announce(rmobl_ptt *ptt, uint64_t unix_seconds,
+    uint64_t now_ms);
+/* Sends a whole message to the recipient it names, and sets id, which a later
+ * RMOBL_PTT_DELIVERED or RMOBL_PTT_FAILED event carries. Returns 0 and asks the
+ * network for a path when the recipient is unknown. */
+RMOBL_NODE_API int rmobl_ptt_message_send(rmobl_ptt *ptt, const uint8_t *message,
+    size_t size, uint32_t *id, uint64_t unix_seconds, uint64_t now_ms);
+/* What a stamp for the messaging destination covers, and announcing with it, as
+ * for the push-to-talk destination. */
+RMOBL_NODE_API int rmobl_ptt_messaging_stamp_material(const rmobl_ptt *ptt,
+    uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]);
+RMOBL_NODE_API int rmobl_ptt_messaging_set_stamp(rmobl_ptt *ptt,
+    const uint8_t stamp[RMOBL_STAMP_SIZE]);
+/* Signs data with the local identity. */
+RMOBL_NODE_API int rmobl_ptt_message_sign(const rmobl_ptt *ptt, const uint8_t *data,
+    size_t size, uint8_t signature[RMOBL_SIGNATURE_SIZE]);
+/* Returns 1 when signature over data is the sender's, and 0 when it is not.
+ * Returns -1 when the sender's key is not known yet, and asks the network for
+ * it. */
+RMOBL_NODE_API int rmobl_ptt_message_verify(rmobl_ptt *ptt,
+    const uint8_t sender[RMOBL_DESTINATION_SIZE], const uint8_t *data, size_t size,
+    const uint8_t signature[RMOBL_SIGNATURE_SIZE], uint64_t unix_seconds, uint64_t now_ms);
+/* SHA-256, which message ids and signatures are over. */
+RMOBL_NODE_API int rmobl_sha256(const uint8_t *data, size_t size, uint8_t digest[32]);
+/* Takes the oldest received message. Returns 0 when there is none, or when
+ * capacity is less than it needs. */
+RMOBL_NODE_API int rmobl_ptt_message_take(rmobl_ptt *ptt, uint8_t *message,
+    size_t capacity, size_t *size);
 
 /* Takes the oldest event and returns its type. data needs
  * RMOBL_PACKET_CAPACITY bytes. */

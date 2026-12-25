@@ -14,6 +14,8 @@ import 'stamp.dart';
 const _destinationSize = 16;
 const _packetCapacity = 500;
 const _payloadCapacity = 400;
+const _messageCapacity = 16384;
+const _signatureSize = 64;
 
 typedef _Ptt = Pointer<Void>;
 typedef _CreateNative = _Ptt Function(Pointer<Uint8>, Uint32);
@@ -25,6 +27,8 @@ typedef _TimedNative = Int Function(_Ptt, Uint64, Uint64);
 typedef _Timed = int Function(_Ptt, int, int);
 typedef _TellNative = Int Function(_Ptt, Pointer<Uint8>, Int, Uint64, Uint64);
 typedef _Tell = int Function(_Ptt, Pointer<Uint8>, int, int, int);
+typedef _BytesNative = Int Function(_Ptt, Pointer<Uint8>);
+typedef _Bytes = int Function(_Ptt, Pointer<Uint8>);
 typedef _DataNative = Int Function(_Ptt, Pointer<Uint8>, Size, Uint64, Uint64);
 typedef _Data = int Function(_Ptt, Pointer<Uint8>, int, int, int);
 
@@ -77,6 +81,71 @@ final class _PttLibrary {
       send = library.lookupFunction<_DataNative, _Data>('rmobl_ptt_send'),
       input = library.lookupFunction<_DataNative, _Data>('rmobl_ptt_input'),
       tick = library.lookupFunction<_TimedNative, _Timed>('rmobl_ptt_tick'),
+      messagingStart = library
+          .lookupFunction<
+            Int Function(_Ptt, Pointer<Uint8>, Size),
+            int Function(_Ptt, Pointer<Uint8>, int)
+          >('rmobl_ptt_messaging_start'),
+      messageDestination = library.lookupFunction<_BytesNative, _Bytes>(
+        'rmobl_ptt_messaging_destination',
+      ),
+      messageAnnounce = library.lookupFunction<_TimedNative, _Timed>(
+        'rmobl_ptt_messaging_announce',
+      ),
+      messageStampMaterial = library.lookupFunction<_BytesNative, _Bytes>(
+        'rmobl_ptt_messaging_stamp_material',
+      ),
+      setMessageStamp = library.lookupFunction<_BytesNative, _Bytes>(
+        'rmobl_ptt_messaging_set_stamp',
+      ),
+      messageSend = library
+          .lookupFunction<
+            Int Function(
+              _Ptt,
+              Pointer<Uint8>,
+              Size,
+              Pointer<Uint32>,
+              Uint64,
+              Uint64,
+            ),
+            int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint32>, int, int)
+          >('rmobl_ptt_message_send'),
+      messageTake = library
+          .lookupFunction<
+            Int Function(_Ptt, Pointer<Uint8>, Size, Pointer<Size>),
+            int Function(_Ptt, Pointer<Uint8>, int, Pointer<Size>)
+          >('rmobl_ptt_message_take'),
+      messageSign = library
+          .lookupFunction<
+            Int Function(_Ptt, Pointer<Uint8>, Size, Pointer<Uint8>),
+            int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint8>)
+          >('rmobl_ptt_message_sign'),
+      messageVerify = library
+          .lookupFunction<
+            Int Function(
+              _Ptt,
+              Pointer<Uint8>,
+              Pointer<Uint8>,
+              Size,
+              Pointer<Uint8>,
+              Uint64,
+              Uint64,
+            ),
+            int Function(
+              _Ptt,
+              Pointer<Uint8>,
+              Pointer<Uint8>,
+              int,
+              Pointer<Uint8>,
+              int,
+              int,
+            )
+          >('rmobl_ptt_message_verify'),
+      sha256 = library
+          .lookupFunction<
+            Int Function(Pointer<Uint8>, Size, Pointer<Uint8>),
+            int Function(Pointer<Uint8>, int, Pointer<Uint8>)
+          >('rmobl_sha256'),
       next = library
           .lookupFunction<
             Int Function(_Ptt, Pointer<Uint8>, Size, Pointer<Size>),
@@ -102,11 +171,31 @@ final class _PttLibrary {
   final _Data send;
   final _Data input;
   final _Timed tick;
+  final int Function(_Ptt, Pointer<Uint8>, int) messagingStart;
+  final _Bytes messageDestination;
+  final _Timed messageAnnounce;
+  final _Bytes messageStampMaterial;
+  final _Bytes setMessageStamp;
+  final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint32>, int, int)
+  messageSend;
+  final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Size>) messageTake;
+  final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint8>) messageSign;
+  final int Function(
+    _Ptt,
+    Pointer<Uint8>,
+    Pointer<Uint8>,
+    int,
+    Pointer<Uint8>,
+    int,
+    int,
+  )
+  messageVerify;
+  final int Function(Pointer<Uint8>, int, Pointer<Uint8>) sha256;
   final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Size>) next;
 }
 
 /// A [PttNode] in librmobl_reticulum.
-final class NativePttNode implements PttNode, Finalizable {
+final class NativePttNode implements MessageNode, Finalizable {
   /// Uses the private [identity], as made by [newIdentity]. [bitrate] is the
   /// interface's in bits per second, or 0 for a fast network.
   NativePttNode(Uint8List identity, {int bitrate = 0})
@@ -193,6 +282,122 @@ final class NativePttNode implements PttNode, Finalizable {
   }
 
   @override
+  bool startMessaging(Uint8List appData) => using((arena) {
+    final input = _copy(arena, appData);
+    return _library.messagingStart(_open, input, appData.length) == 1;
+  });
+
+  @override
+  Uint8List get messageDestination =>
+      _read(_library.messageDestination, _destinationSize);
+
+  @override
+  void announceMessaging() {
+    _library.messageAnnounce(_open, _unixSeconds, _now);
+  }
+
+  @override
+  Uint8List get messageStampMaterial =>
+      _read(_library.messageStampMaterial, stampMaterialSize);
+
+  @override
+  bool setMessageStamp(Uint8List stamp) =>
+      stamp.length == stampSize &&
+      using(
+        (arena) => _library.setMessageStamp(_open, _copy(arena, stamp)) == 1,
+      );
+
+  @override
+  int? sendMessage(Uint8List message) => using((arena) {
+    final id = arena<Uint32>();
+    final sent = _library.messageSend(
+      _open,
+      _copy(arena, message),
+      message.length,
+      id,
+      _unixSeconds,
+      _now,
+    );
+    return sent == 1 ? id.value : null;
+  });
+
+  @override
+  Uint8List signMessage(Uint8List data) => using((arena) {
+    final signature = arena<Uint8>(_signatureSize);
+    if (_library.messageSign(
+          _open,
+          _copy(arena, data),
+          data.length,
+          signature,
+        ) !=
+        1) {
+      throw StateError('Could not sign');
+    }
+    return Uint8List.fromList(signature.asTypedList(_signatureSize));
+  });
+
+  @override
+  SenderCheck checkSender(
+    Uint8List sender,
+    Uint8List data,
+    Uint8List signature,
+  ) {
+    if (sender.length != _destinationSize ||
+        signature.length != _signatureSize) {
+      return SenderCheck.forged;
+    }
+    return using((arena) {
+      final result = _library.messageVerify(
+        _open,
+        _copy(arena, sender),
+        _copy(arena, data),
+        data.length,
+        _copy(arena, signature),
+        _unixSeconds,
+        _now,
+      );
+      return switch (result) {
+        1 => SenderCheck.genuine,
+        0 => SenderCheck.forged,
+        _ => SenderCheck.unknown,
+      };
+    });
+  }
+
+  static Uint8List sha256(Uint8List data) => using((arena) {
+    final digest = arena<Uint8>(32);
+    if (_PttLibrary.instance.sha256(_copy(arena, data), data.length, digest) !=
+        1) {
+      throw StateError('Could not hash');
+    }
+    return Uint8List.fromList(digest.asTypedList(32));
+  });
+
+  static Pointer<Uint8> _copy(Arena arena, Uint8List data) {
+    // An empty allocation is not portable.
+    final copy = arena<Uint8>(data.isEmpty ? 1 : data.length);
+    copy.asTypedList(data.length).setAll(0, data);
+    return copy;
+  }
+
+  Uint8List _read(_Bytes function, int size) => using((arena) {
+    final output = arena<Uint8>(size);
+    if (function(_open, output) != 1) {
+      throw StateError('Messaging has not started');
+    }
+    return Uint8List.fromList(output.asTypedList(size));
+  });
+
+  Uint8List? _takeMessage() => using((arena) {
+    final data = arena<Uint8>(_messageCapacity);
+    final size = arena<Size>();
+    if (_library.messageTake(_open, data, _messageCapacity, size) != 1) {
+      return null;
+    }
+    return Uint8List.fromList(data.asTypedList(size.value));
+  });
+
+  @override
   void announce() {
     _library.announce(_open, _unixSeconds, _now);
   }
@@ -268,9 +473,15 @@ final class NativePttNode implements PttNode, Finalizable {
       6 => PttIncoming(bytes),
       7 => PttPeer(bytes, PttPresence.here),
       8 => PttPeer(bytes, PttPresence.leaving),
+      // Every such event has a message waiting.
+      9 => PttMessage(_takeMessage()!),
+      10 => PttDelivery(_id(bytes), delivered: true),
+      11 => PttDelivery(_id(bytes), delivered: false),
       _ => throw StateError('Unknown event $type'),
     };
   });
+
+  static int _id(Uint8List bytes) => ByteData.sublistView(bytes).getUint32(0);
 
   @override
   void close() {

@@ -505,6 +505,9 @@ class LinkSession extends ChangeNotifier {
         return true;
       case PttPayload(:final data):
         return data.isNotEmpty && _payload(node, data);
+      // Nothing starts messaging on a session's node yet.
+      case PttMessage() || PttDelivery():
+        return false;
     }
   }
 

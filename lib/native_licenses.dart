@@ -13,6 +13,7 @@ const _licenseFiles = {
   'Codec2': 'assets/licenses/codec2.txt',
   'WebRTC audio processing': 'assets/licenses/webrtc.txt',
   'Abseil': 'assets/licenses/abseil.txt',
+  'bzip2': 'assets/licenses/bzip2.txt',
 };
 
 /// Dart packages under the Mozilla Public License, which requires saying where

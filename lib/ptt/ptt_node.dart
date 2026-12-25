@@ -45,6 +45,52 @@ class PttPayload extends PttEvent {
   final Uint8List data;
 }
 
+/// A private message arrived: the whole of it, as its sender made it.
+class PttMessage extends PttEvent {
+  const PttMessage(this.data);
+  final Uint8List data;
+}
+
+/// What became of a message [MessageNode.sendMessage] took.
+class PttDelivery extends PttEvent {
+  const PttDelivery(this.id, {required this.delivered});
+  final int id;
+  final bool delivered;
+}
+
+/// Whether a signature is the sender's, or cannot be told yet because the
+/// sender's key has not been heard.
+enum SenderCheck { genuine, forged, unknown }
+
+/// Private messages to and from the node's LXMF delivery destination. Events
+/// come from [PttNode.next].
+abstract interface class MessageNode implements PttNode {
+  /// Receives messages from now on. Announces for them carry [appData].
+  bool startMessaging(Uint8List appData);
+
+  Uint8List get messageDestination;
+
+  void announceMessaging();
+
+  /// As [PttNode.stampMaterial], for the messaging destination.
+  Uint8List get messageStampMaterial;
+
+  bool setMessageStamp(Uint8List stamp);
+
+  /// Sends a whole message to the recipient it starts with. Returns the id its
+  /// [PttDelivery] will carry, or null while it cannot be sent: there is no
+  /// path yet, or too much is under way.
+  int? sendMessage(Uint8List message);
+
+  Uint8List signMessage(Uint8List data);
+
+  SenderCheck checkSender(
+    Uint8List sender,
+    Uint8List data,
+    Uint8List signature,
+  );
+}
+
 /// The Reticulum side of push-to-talk: an identity, and one link at a time.
 /// After calling any method, drain [next] until it returns null.
 abstract interface class PttNode {

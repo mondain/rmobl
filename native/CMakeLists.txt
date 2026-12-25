@@ -24,7 +24,30 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(RNC_CRYPTO portable CACHE STRING "" FORCE)
 set(RNC_BUILD_HOST OFF CACHE BOOL "" FORCE)
 set(RNC_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(RNC_COMPRESSION OFF CACHE BOOL "" FORCE)
+# Peers compress what they send with BZip2, so it is built in on every platform.
+set(RNC_COMPRESSION ON CACHE BOOL "" FORCE)
+
+FetchContent_Declare(bzip2
+    URL https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+    URL_HASH SHA256=ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+)
+# It has no CMake build of its own.
+FetchContent_GetProperties(bzip2)
+if(NOT bzip2_POPULATED)
+    FetchContent_Populate(bzip2)
+endif()
+add_library(rmobl_bz2 STATIC
+    "${bzip2_SOURCE_DIR}/blocksort.c" "${bzip2_SOURCE_DIR}/huffman.c"
+    "${bzip2_SOURCE_DIR}/crctable.c" "${bzip2_SOURCE_DIR}/randtable.c"
+    "${bzip2_SOURCE_DIR}/compress.c" "${bzip2_SOURCE_DIR}/decompress.c"
+    "${bzip2_SOURCE_DIR}/bzlib.c")
+target_include_directories(rmobl_bz2 PUBLIC "$<BUILD_INTERFACE:${bzip2_SOURCE_DIR}>")
+# Reticulum-C writes an export of itself, which must name what it links.
+install(TARGETS rmobl_bz2 EXPORT reticulum_cTargets ARCHIVE DESTINATION lib)
+# Reticulum-C looks for an installed BZip2; point it at this one.
+add_library(BZip2::BZip2 ALIAS rmobl_bz2)
+set(BZIP2_INCLUDE_DIR "${bzip2_SOURCE_DIR}" CACHE PATH "" FORCE)
+set(BZIP2_LIBRARIES BZip2::BZip2)
 
 FetchContent_Declare(reticulum_c
     GIT_REPOSITORY https://github.com/mondain/reticulum-c.git
@@ -84,12 +107,16 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME hdlc_smoke COMMAND hdlc_smoke)
 endif()
 
-# Push-to-talk links for the app.
-target_sources(rmobl_reticulum PRIVATE ptt_bridge.c)
+# Push-to-talk links and private messages for the app.
+target_sources(rmobl_reticulum PRIVATE ptt_bridge.c message_bridge.c)
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
     add_executable(ptt_smoke ptt_smoke.c)
     target_link_libraries(ptt_smoke PRIVATE rmobl_reticulum reticulum_c::reticulum_c)
     add_test(NAME ptt_smoke COMMAND ptt_smoke)
+
+    add_executable(message_smoke message_smoke.c)
+    target_link_libraries(message_smoke PRIVATE rmobl_reticulum reticulum_c::reticulum_c)
+    add_test(NAME message_smoke COMMAND message_smoke)
 endif()
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
