@@ -1,0 +1,262 @@
+Sideband push-to-talk plugin: implementation plan
+
+For agentic workers: use superpowers:subagent-driven-development or
+superpowers:executing-plans to carry this out task by task. Steps use
+checkboxes (- [ ]).
+
+Goal: a Sideband service plugin that talks with a stock RMobl by live
+push-to-talk, with a web page for audio and the button.
+
+Architecture: one file, sideband-plugin/rmobl_ptt.py, holding a protocol
+session with no I/O, a Reticulum adapter, a local web server with its page,
+and the plugin class. Tests drive it against RMobl's own C protocol code,
+built as a host library, over TCP on 127.0.0.1.
+
+Tech stack: Python 3 standard library, RNS 1.6.2, pytest, ctypes; in the
+browser, WebCodecs and AudioWorklet; CMake for the test library.
+
+Spec: docs/superpowers/specs/2026-12-24-sideband-ptt-design.md
+
+Global constraints
+- Never open Sideband or LXST source, installed copies included. The one
+  exception already made is docs/example_plugins/service.py.
+- The plugin is a single file and uses only the standard library, RNS, and
+  pyjnius on Android.
+- No change to the RMobl app. The only change to native/ is a test-only build
+  option.
+- The plugin folder is CC BY-NC-SA 4.0; the rest of the repository stays MIT.
+- No audio is sent or played before the peer is accepted. The microphone is
+  open only while the button is held.
+- Listen on 127.0.0.1 only. Keys, secret and accept list go under
+  RNS.Reticulum.storagepath + "/rmobl_ptt", never in the plugin folder.
+- Destination "rmobl.ptt". Link bytes: 1 audio, 2 end, 3 accept, 4 ask.
+  Presence: 1 here, 2 leaving.
+- Seconds: heartbeat 30, silent 100, ask 2, answer 30, answer-again 10,
+  audio gap 0.5, page reload grace 5. An Opus packet is at most 399 bytes.
+
+Test environment (once):
+  python3 -m venv /media/mondain/terrorbyte/workspace/sbptt-test-venv
+  .../sbptt-test-venv/bin/pip install rns==1.6.2 pytest
+Below, "pytest" means that environment's, run from the repository root.
+
+Review focus
+1. A second RMobl calls during a conversation: it gets no answer, and the
+   first conversation is untouched (Task 3).
+2. The page is reloaded mid-conversation: link and approvals survive; closed
+   for over 5 s: leaving is sent and the link ends (Task 2).
+3. A request with the right secret but a foreign Origin or Host: refused
+   (Task 4).
+4. Audio posted when nothing is accepted, or while receiving: dropped
+   (Task 2).
+5. Plugin stopped and started again: same identity and accept list, port free
+   again (Task 5).
+
+
+Task 1: Test library, loader and presence messages
+
+Files
+  Modify native/CMakeLists.txt
+  Create sideband-plugin/rmobl_ptt.py, sideband-plugin/LICENSE (CC BY-NC-SA
+  4.0 text), sideband-plugin/tests/conftest.py,
+  sideband-plugin/tests/cpeer.py, sideband-plugin/tests/test_presence.py
+  Modify the spec's "Where it lives" section: license decided.
+
+Produces
+  CMake option RMOBL_BUILD_HOST_PTT (default OFF) building shared library
+  rmobl_ptt_host from node_bridge.c, ptt_bridge.c and hdlc_bridge.c, with
+  C_VISIBILITY_PRESET default.
+  conftest fixture plugin: the module's namespace, run with a stand-in
+  SidebandServicePlugin class in its globals.
+  rmobl_ptt.presence_pack(identity, recipient: bytes, stamp_ms: int,
+      kind: int) -> bytes
+  rmobl_ptt.presence_unpack(recipient: bytes, message: bytes)
+      -> tuple[bytes, int, int] | None      (sender, stamp_ms, kind)
+  cpeer.CPeer(port): ctypes wrapper of native/ptt_bridge.h with HDLC over
+  TCP and its own tick thread. Methods announce(), tell(dest, kind),
+  call(dest), hang_up(), send(payload), destination, and
+  wait(event_type, timeout) -> bytes.
+
+- [ ] Write test_presence.py:
+      packed length is 137
+      unpack(pack(...)) returns the sender's rmobl.ptt hash, stamp and kind
+      unpack is None for another recipient, for any one byte changed, for
+      kind 0 and 3, and for a short message
+- [ ] Run pytest sideband-plugin/tests/test_presence.py; expect failure:
+      no attribute presence_pack
+- [ ] Implement the two functions (layout in the spec; signature covers
+      "rmobl.ptt presence", recipient, first 73 bytes)
+- [ ] Run again; expect all pass
+- [ ] Add the CMake option and cpeer.py; build with
+      cmake -S native -B build/host -DRMOBL_BUILD_HOST_PTT=ON
+      cmake --build build/host --target rmobl_ptt_host
+      and expect librmobl_ptt_host.so
+- [ ] Commit
+
+
+Task 2: The session (no I/O)
+
+Files
+  Modify sideband-plugin/rmobl_ptt.py
+  Create sideband-plugin/tests/test_session.py
+
+Produces
+  class Session(net, page, clock, store)
+    net:   announce(), tell(peer, kind), call(peer) -> bool, hang_up(),
+           send(payload), accept_links(flag)
+    page:  emit(event: dict)
+    clock: () -> seconds
+    store: load() -> set[str], save(set[str])     (always-accept list)
+    from the network: peer_announced(peer), presence(peer, kind),
+           linked(peer), incoming(peer), unlinked(), payload(data), tick()
+    from the page: page_opened(), page_closed(), choose(peer), accept(),
+           decline(), always_accept(), end(), talk_start() -> bool,
+           audio(packet), talk_end()
+    state() -> {"status", "me", "peers", "caller", "linked", "talking",
+           "receiving"}
+    events: {"type": "state", ...state()}, {"type": "audio", "packet": b64},
+           {"type": "end"}
+
+Behaviour is RMobl's, as tabled in the spec and in lib/link/link_session.dart
+and lib/ptt/push_to_talk.dart. Tests use fake net, page, clock and store.
+
+- [ ] Write tests, one per line:
+      not present before page_opened: nothing announced, links refused
+      page_opened announces; 5 s after page_closed: leaving told, hang_up
+      reopening within 5 s keeps the link and approvals
+      a joining peer is told here once per 10 s
+      heartbeat every 30 s; a peer silent 100 s is dropped and its link ended
+      an unknown caller is shown, nothing sent until accept, then [3]
+      a caller not answered in 30 s is hung up
+      declined caller is hung up again without asking; choose() lifts it
+      always_accept saves, and that peer is accepted at once next time
+      choose(): call; after linked, [4] every 2 s until [3], then ready
+      choose() of an unheard peer calls when it is heard
+      [4] from an accepted peer is answered with [3]
+      audio [1,..] before acceptance emits nothing; after, emits audio
+      [2], or 0.5 s without audio, emits end
+      talk_start is False unless linked and accepted and not receiving
+      audio() sends [1]+packet only while talking; over 399 bytes dropped
+      talk_end sends [2]
+      call signalling bytes 6 to 11 are ignored
+- [ ] Run pytest sideband-plugin/tests/test_session.py; expect failures:
+      no attribute Session
+- [ ] Implement Session
+- [ ] Run again; expect all pass
+- [ ] Commit
+
+
+Task 3: Reticulum adapter, proved against RMobl's code
+
+Files
+  Modify sideband-plugin/rmobl_ptt.py
+  Create sideband-plugin/tests/test_interop.py
+
+Consumes Session, CPeer, presence_pack, presence_unpack.
+
+Produces
+  class RnsNet(identity): the net interface above, plus bind(session) and
+  close(). Uses RNS.Destination "rmobl", "ptt"; an announce handler with
+  aspect_filter "rmobl.ptt"; Destination.accepts_links for one link at a
+  time; RNS.Identity.recall and RNS.Transport.request_path for unknown peers;
+  Link.identify on links it opens.
+  load_identity(folder) -> RNS.Identity, creating it on first use.
+
+The test starts one RNS instance with a TCPServerInterface on 127.0.0.1 in a
+temporary folder, with [stamps] enforce_stamps = No, and connects CPeers.
+
+- [ ] Write tests:
+      the C peer gets PEER for the plugin's destination after its announce
+      each side's presence reaches the other
+      C calls plugin: incoming with C's destination; accept; C receives [3];
+        audio both ways arrives byte for byte; [2] ends it
+      plugin chooses C: C gets INCOMING with the plugin's destination; C sends
+        [3]; plugin reports ready
+      a second C peer calling during a link gets no LINKED within 5 s and the
+        first link still carries audio
+      hang_up and a later call work again
+- [ ] Run RMOBL_PTT_LIB=build/host/librmobl_ptt_host.so
+      pytest sideband-plugin/tests/test_interop.py; expect failure: no RnsNet
+- [ ] Implement RnsNet and load_identity
+- [ ] Run again; expect all pass. If the two libraries disagree, stop and
+      report: this is the design's first risk
+- [ ] Also run once with [stamps] enforcement on and record whether the
+      plugin's announce is stamped
+- [ ] Commit
+
+
+Task 4: Web server and page
+
+Files
+  Modify sideband-plugin/rmobl_ptt.py
+  Create sideband-plugin/tests/test_web.py
+
+Produces
+  class Web(session, lock, token: str, port: int = 8765), with start(),
+  stop(), url, emit(event)
+    GET  /<token>/         the page
+    GET  /<token>/events   server-sent events; a newer one takes over, the
+                           old gets {"type": "taken"}; a comment every 5 s
+    POST /<token>/action   {"do": "choose"|"accept"|"decline"|"always"|
+                           "end"|"talk"|"stop", "peer": hex when choosing}
+    POST /<token>/audio    packets, each after a 2 byte big-endian length
+  All session calls are made holding lock.
+  PAGE: the page as a string, per the spec's "The page" section.
+
+- [ ] Write tests with a fake session on a free port:
+      page served with the secret; 404 without it
+      403 for a foreign Host, and for a POST with a foreign Origin
+      events delivers the state first, then emitted events
+      a second events stream takes over and calls page_opened once in all
+      closing the stream calls page_closed within 10 s
+      each action calls its method; audio body with two packets calls
+        audio() twice; a truncated body is refused with 400
+- [ ] Run pytest sideband-plugin/tests/test_web.py; expect failure: no Web
+- [ ] Implement Web
+- [ ] Run again; expect all pass
+- [ ] Write PAGE: the recording, Opus and playback code follows the probe
+      recorded in the interop notes (AudioWorklet tap, AudioEncoder opus,
+      48000 Hz, mono, 16000 bit/s, 20 ms frames; AudioDecoder), sending every
+      3 packets. Check its script with node --check
+- [ ] Commit
+
+
+Task 5: The plugin in Sideband
+
+Files
+  Modify sideband-plugin/rmobl_ptt.py
+  Create sideband-plugin/tests/test_plugin.py
+
+Produces
+  class RmoblPttPlugin(SidebandServicePlugin), service_name "rmobl_ptt",
+  start() and stop(); plugin_class = RmoblPttPlugin
+  open_page(url): on Android a notification whose tap is an ACTION_VIEW of the
+  url (PendingIntent.getActivity, immutable); elsewhere webbrowser.open and
+  RNS.log. A port in use is logged, and on Android notified.
+
+- [ ] Write tests: start, stop, start gives the same destination, secret and
+      accept list and a working page; a busy port does not raise
+- [ ] Run; expect failure; implement; run; expect pass
+- [ ] Run the whole folder: pytest sideband-plugin/tests
+- [ ] Load into Sideband 2.3.2 from sideband-venv with a throwaway profile, as
+      the interop notes' desktop probe did; expect the page address in the log
+      and the page to load
+- [ ] Commit
+
+
+Task 6: Devices, documents and CI
+
+Files
+  Modify .github/workflows/ci.yml, docs/sideband-interop.md, README.md
+  (add the plugin to the Sideband note), sideband-plugin/rmobl_ptt.py
+  (header comment: how to install it)
+
+- [ ] CI: a job on ubuntu-24.04 with actions/checkout@v5 that builds
+      rmobl_ptt_host, installs rns==1.6.2 and pytest, and runs
+      pytest sideband-plugin/tests
+- [ ] Desktop, with the user: Sideband and RMobl on a phone through a local
+      reticulum-c-node; listen, then talk, each way
+- [ ] Pixel, with the user: copy the plugin, Force stop Sideband, open the
+      notification, repeat. Then lock the screen and note what happens
+- [ ] Through a public server, as docs/public-server-testing.md describes
+- [ ] Record each result in docs/sideband-interop.md, stating what was not
+      tried; commit

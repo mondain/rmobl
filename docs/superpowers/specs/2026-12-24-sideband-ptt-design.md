@@ -180,6 +180,8 @@ folder, which is in shared storage there.
 ## Not yet known
 
 - Whether Sideband's Reticulum puts a network stamp on the plugin's announces.
+  Reticulum 1.6.2 for Python does so itself; what Sideband's Android build
+  carries is not checked.
   Nodes running Reticulum 1.6.2 drop announces without one. Step 1 settles it.
   If it does not, work continues against a node that does not enforce stamps,
   and we stop to decide what to do before any public use (my call).
@@ -189,11 +191,9 @@ folder, which is in shared storage there.
 
 ## Where it lives, and its license
 
-In `sideband-plugin/` in this repository, apart from the app. **To decide:** its
-license. It subclasses a class of Sideband's, which is CC BY-NC-SA 4.0. Under
-that reading the plugin would take the same license; otherwise it could be MIT
-like RMobl. This has not been checked by a lawyer. Building can start before
-this is decided; publishing the plugin waits for it.
+In `sideband-plugin/` in this repository, apart from the app, under CC BY-NC-SA
+4.0, the license of the Sideband class it subclasses. The rest of the repository
+stays MIT. This has not been checked by a lawyer.
 
 ## Left to the builder
 
