@@ -17,7 +17,7 @@ one short indoor test.
 | Feature | Android | Web | iOS | Linux |
 | --- | --- | --- | --- | --- |
 | Push-to-talk with live audio | Yes | Simulated | Yes | Built, not yet tried by ear |
-| Two-way calls through a server | Tried briefly | Simulated | Tried briefly | Built, not yet tried by ear |
+| Two-way calls through a server | Tried briefly | Simulated | Tried briefly | Tried briefly |
 | Contacts and appearance | Yes | Yes | Yes | Built, not yet tried |
 | Saved identity, import and export | Yes | No | Built, not yet tried | Built, not yet tried |
 | Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly | No |
@@ -35,6 +35,9 @@ Calls have been tried by hand between an iPhone and a moto g power (2026), with
 audio heard in both directions. With version 0.4.0, a call of about three
 minutes between a Pixel 10 Pro XL and the moto connected, carried data both ways
 and hung up cleanly on both; nobody listened to its audio.
+
+Calls between the Linux build and a phone have also been tried by hand, and
+worked by ear.
 
 The same two phones then called each other through a public server across the
 internet, both on Wi-Fi, and used push-to-talk through it, with speech fine in
