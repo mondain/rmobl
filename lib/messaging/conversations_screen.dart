@@ -141,7 +141,27 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Messages')),
+      appBar: AppBar(
+        title: const Text('Messages'),
+        actions: [
+          PopupMenuButton<MessageFormat>(
+            tooltip: 'Message format',
+            icon: const Icon(Icons.tune),
+            onSelected: (format) => widget.messaging.format = format,
+            itemBuilder: (context) => [
+              for (final format in MessageFormat.values)
+                CheckedPopupMenuItem(
+                  value: format,
+                  checked: widget.messaging.format == format,
+                  child: Text(switch (format) {
+                    MessageFormat.lxmf => 'LXMF (Sideband and RMobl)',
+                    MessageFormat.compact => 'rmobl.pm (RMobl only, smaller)',
+                  }),
+                ),
+            ],
+          ),
+        ],
+      ),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: widget.messaging,

@@ -5,6 +5,10 @@
 #include <string.h>
 
 static const char *const message_name = "lxmf.delivery";
+static const char *const compact_name = "rmobl.pm";
+
+/* What a compact message in one packet carries ahead of its body. */
+enum { COMPACT_SIGNED = RMOBL_DESTINATION_SIZE + RMOBL_SIGNATURE_SIZE };
 
 static void finish(rmobl_ptt *ptt, pending_message *pending, int delivered);
 
@@ -30,7 +34,7 @@ static void close_link(rmobl_ptt *ptt, message_link *entry, uint64_t now_ms) {
 }
 
 /* A single packet is addressed to the recipient, so it leaves that out. */
-static void keep(rmobl_ptt *ptt, const uint8_t *message, size_t size) {
+static void keep(rmobl_ptt *ptt, uint8_t kind, const uint8_t *message, size_t size) {
     received_message *entry;
     uint8_t *data;
     if (ptt->inbox_count == INBOX_SIZE || (data = malloc(size)) == NULL) {
@@ -38,9 +42,10 @@ static void keep(rmobl_ptt *ptt, const uint8_t *message, size_t size) {
     }
     memcpy(data, message, size);
     entry = &ptt->inbox[(ptt->inbox_first + ptt->inbox_count++) % INBOX_SIZE];
+    entry->kind = kind;
     entry->data = data;
     entry->size = size;
-    rmobl_ptt_push(ptt, RMOBL_PTT_MESSAGE, NULL, 0);
+    rmobl_ptt_push(ptt, RMOBL_PTT_MESSAGE, &kind, sizeof(kind));
 }
 
 static void receive_single(rmobl_ptt *ptt, const rnc_packet *packet) {
@@ -51,7 +56,16 @@ static void receive_single(rmobl_ptt *ptt, const rnc_packet *packet) {
         return;
     }
     memcpy(message, ptt->message_destination, RMOBL_DESTINATION_SIZE);
-    keep(ptt, message, RMOBL_DESTINATION_SIZE + size);
+    keep(ptt, RMOBL_MESSAGE_LXMF, message, RMOBL_DESTINATION_SIZE + size);
+}
+
+static void receive_compact(rmobl_ptt *ptt, const rnc_packet *packet) {
+    uint8_t message[RNC_MTU];
+    size_t size;
+    if (rnc_identity_decrypt(&ptt->identity, packet->data, packet->data_size, message,
+                             sizeof(message), &size) == RNC_OK && size > COMPACT_SIGNED) {
+        keep(ptt, RMOBL_MESSAGE_COMPACT_SIGNED, message, size);
+    }
 }
 
 static void finish(rmobl_ptt *ptt, pending_message *pending, int delivered) {
@@ -61,12 +75,30 @@ static void finish(rmobl_ptt *ptt, pending_message *pending, int delivered) {
     rmobl_ptt_push(ptt, delivered ? RMOBL_PTT_DELIVERED : RMOBL_PTT_FAILED, id, sizeof(id));
 }
 
-/* A whole message that came over a link names its recipient itself. */
-static void receive_whole(rmobl_ptt *ptt, const uint8_t *message, size_t size) {
-    if (size > 2 * RMOBL_DESTINATION_SIZE && size <= RMOBL_MESSAGE_CAPACITY &&
-        memcmp(message, ptt->message_destination, RMOBL_DESTINATION_SIZE) == 0) {
-        keep(ptt, message, size);
+/* A message that came over a link. One in LXMF names its recipient itself; a
+ * compact one is the body alone, from whoever has identified on the link. */
+static void receive_whole(rmobl_ptt *ptt, const message_link *entry, const uint8_t *message,
+                          size_t size) {
+    rnc_identity sender;
+    uint8_t name_hash[10];
+    uint8_t *named;
+    if (!entry->compact) {
+        if (size > 2 * RMOBL_DESTINATION_SIZE && size <= RMOBL_MESSAGE_CAPACITY &&
+            memcmp(message, ptt->message_destination, RMOBL_DESTINATION_SIZE) == 0) {
+            keep(ptt, RMOBL_MESSAGE_LXMF, message, size);
+        }
+        return;
     }
+    if (size == 0 || size > RMOBL_MESSAGE_CAPACITY - RMOBL_DESTINATION_SIZE ||
+        rnc_link_remote_identity(entry->link, &sender) != RNC_OK ||
+        (named = malloc(RMOBL_DESTINATION_SIZE + size)) == NULL) {
+        return;
+    }
+    if (rnc_destination_hash(message_name, &sender, name_hash, named) == RNC_OK) {
+        memcpy(named + RMOBL_DESTINATION_SIZE, message, size);
+        keep(ptt, RMOBL_MESSAGE_COMPACT_IDENTIFIED, named, RMOBL_DESTINATION_SIZE + size);
+    }
+    free(named);
 }
 
 /* The sender of a packet over a link waits to be told that it arrived. */
@@ -85,9 +117,11 @@ static void prove(rmobl_ptt *ptt, const message_link *entry, const rnc_packet *p
 }
 
 /* The oldest receiving link gives way to a new one. */
-static void accept_link(rmobl_ptt *ptt, const rnc_packet *request, uint64_t now_ms) {
+static void accept_link(rmobl_ptt *ptt, const rnc_packet *request, int compact,
+                        uint64_t now_ms) {
     message_link *entry = NULL;
-    if (rnc_node_check_link_request(ptt->node, ptt->message_destination, request) != RNC_OK) {
+    const uint8_t *destination = compact ? ptt->compact_destination : ptt->message_destination;
+    if (rnc_node_check_link_request(ptt->node, destination, request) != RNC_OK) {
         return;
     }
     for (int i = OUTBOUND + 1; i < MESSAGE_LINKS; ++i) {
@@ -100,8 +134,9 @@ static void accept_link(rmobl_ptt *ptt, const rnc_packet *request, uint64_t now_
     release(ptt, entry);
     entry->link = rnc_link_new(rmobl_random, NULL);
     entry->opened_ms = now_ms;
+    entry->compact = compact;
     if (entry->link == NULL ||
-        rnc_link_accept(entry->link, &ptt->identity, ptt->message_destination, request,
+        rnc_link_accept(entry->link, &ptt->identity, destination, request,
                         now_ms) != RNC_OK ||
         rnc_link_address(entry->link, entry->id) != RNC_OK ||
         rnc_node_bind_link_on(ptt->node, entry->id, INTERFACE_ID) != RNC_OK ||
@@ -137,7 +172,7 @@ static int poll_link(rmobl_ptt *ptt, message_link *entry, uint64_t unix_seconds,
     case RNC_LINK_PACKET:
         if (event->context == 0 && entry != &ptt->links[OUTBOUND]) {
             prove(ptt, entry, &event->packet, unix_seconds, now_ms);
-            receive_whole(ptt, event->data, event->size);
+            receive_whole(ptt, entry, event->data, event->size);
         } else if (event->context == 2 && entry != &ptt->links[OUTBOUND]) {
             (void)rnc_resource_accept(entry->resource, event->data, event->size, now_ms);
         } else {
@@ -173,7 +208,7 @@ static int poll_resource(rmobl_ptt *ptt, message_link *entry, uint64_t now_ms) {
     } else if (event->type == RNC_RESOURCE_COMPLETE) {
         if ((data = malloc(RMOBL_MESSAGE_CAPACITY)) != NULL &&
             rnc_resource_read(entry->resource, data, RMOBL_MESSAGE_CAPACITY, &size) == RNC_OK) {
-            receive_whole(ptt, data, size);
+            receive_whole(ptt, entry, data, size);
         }
         free(data);
     } else if (event->type == RNC_RESOURCE_FAILED && event->outgoing) {
@@ -219,20 +254,24 @@ int rmobl_message_event(rmobl_ptt *ptt, const rnc_node_event *event, uint64_t no
         }
         return 0;
     }
-    if (event->type == RNC_NODE_LOCAL && (event->packet.flags & 3u) == RNC_DATA &&
-        ((event->packet.flags >> 2) & 3u) == RNC_SINGLE &&
-        memcmp(event->packet.destination, ptt->message_destination,
-               RMOBL_DESTINATION_SIZE) == 0) {
-        receive_single(ptt, &event->packet);
-        return 1;
-    }
     if (event->type != RNC_NODE_LOCAL) {
         return 0;
     }
-    if ((event->packet.flags & 3u) == RNC_LINKREQUEST &&
-        memcmp(event->packet.destination, ptt->message_destination,
-               RMOBL_DESTINATION_SIZE) == 0) {
-        accept_link(ptt, &event->packet, now_ms);
+    const int lxmf = memcmp(event->packet.destination, ptt->message_destination,
+                            RMOBL_DESTINATION_SIZE) == 0;
+    const int compact = memcmp(event->packet.destination, ptt->compact_destination,
+                               RMOBL_DESTINATION_SIZE) == 0;
+    if ((lxmf || compact) && (event->packet.flags & 3u) == RNC_DATA &&
+        ((event->packet.flags >> 2) & 3u) == RNC_SINGLE) {
+        if (compact) {
+            receive_compact(ptt, &event->packet);
+        } else {
+            receive_single(ptt, &event->packet);
+        }
+        return 1;
+    }
+    if ((lxmf || compact) && (event->packet.flags & 3u) == RNC_LINKREQUEST) {
+        accept_link(ptt, &event->packet, compact, now_ms);
         return 1;
     }
     for (int i = 0; i < MESSAGE_LINKS; ++i) {
@@ -260,6 +299,10 @@ int rmobl_ptt_messaging_start(rmobl_ptt *ptt, const uint8_t *app_data, size_t si
         rnc_node_add_destination(ptt->node, &ptt->identity, message_name, app_data, size,
                                  ptt->message_destination) != RNC_OK ||
         rnc_node_set_proof_strategy(ptt->node, ptt->message_destination,
+                                    RNC_PROVE_ALL) != RNC_OK ||
+        rnc_node_add_destination(ptt->node, &ptt->identity, compact_name, NULL, 0,
+                                 ptt->compact_destination) != RNC_OK ||
+        rnc_node_set_proof_strategy(ptt->node, ptt->compact_destination,
                                     RNC_PROVE_ALL) != RNC_OK) {
         return 0;
     }
@@ -267,32 +310,52 @@ int rmobl_ptt_messaging_start(rmobl_ptt *ptt, const uint8_t *app_data, size_t si
     return 1;
 }
 
-int rmobl_ptt_messaging_destination(const rmobl_ptt *ptt,
-                                    uint8_t destination[RMOBL_DESTINATION_SIZE]) {
+static int destination_of(const rmobl_ptt *ptt, const uint8_t *local,
+                          uint8_t destination[RMOBL_DESTINATION_SIZE]) {
     if (ptt == NULL || destination == NULL || !ptt->messaging) {
         return 0;
     }
-    memcpy(destination, ptt->message_destination, RMOBL_DESTINATION_SIZE);
+    memcpy(destination, local, RMOBL_DESTINATION_SIZE);
     return 1;
 }
 
-int rmobl_ptt_messaging_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
+static int announce(rmobl_ptt *ptt, const uint8_t *local, uint64_t unix_seconds,
+                    uint64_t now_ms) {
     if (ptt == NULL || !ptt->messaging ||
-        rnc_node_announce(ptt->node, ptt->message_destination, unix_seconds, now_ms) != RNC_OK) {
+        rnc_node_announce(ptt->node, local, unix_seconds, now_ms) != RNC_OK) {
         return 0;
     }
     rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return 1;
 }
 
+int rmobl_ptt_messaging_destination(const rmobl_ptt *ptt,
+                                    uint8_t destination[RMOBL_DESTINATION_SIZE]) {
+    return ptt != NULL && destination_of(ptt, ptt->message_destination, destination);
+}
+
+int rmobl_ptt_compact_destination(const rmobl_ptt *ptt,
+                                  uint8_t destination[RMOBL_DESTINATION_SIZE]) {
+    return ptt != NULL && destination_of(ptt, ptt->compact_destination, destination);
+}
+
+int rmobl_ptt_messaging_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
+    return ptt != NULL && announce(ptt, ptt->message_destination, unix_seconds, now_ms);
+}
+
+int rmobl_ptt_compact_announce(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_t now_ms) {
+    return ptt != NULL && announce(ptt, ptt->compact_destination, unix_seconds, now_ms);
+}
+
 /* Opens a link to send what one packet cannot hold. */
-static int send_over_link(rmobl_ptt *ptt, const rnc_route *route, const uint8_t *message,
-                          size_t size, uint64_t now_ms) {
+static int send_over_link(rmobl_ptt *ptt, const rnc_route *route, const uint8_t *payload,
+                          size_t size, int compact, uint64_t now_ms) {
     message_link *entry = &ptt->links[OUTBOUND];
     if (entry->link != NULL || (entry->outgoing = malloc(size)) == NULL) {
         return 0;
     }
-    memcpy(entry->outgoing, message, size);
+    memcpy(entry->outgoing, payload, size);
+    entry->compact = compact;
     entry->outgoing_size = size;
     entry->link = rnc_link_new(rmobl_random, NULL);
     if (entry->link == NULL) {
@@ -313,13 +376,17 @@ static int send_over_link(rmobl_ptt *ptt, const rnc_route *route, const uint8_t 
     return 1;
 }
 
-int rmobl_ptt_message_send(rmobl_ptt *ptt, const uint8_t *message, size_t size, uint32_t *id,
-                           uint64_t unix_seconds, uint64_t now_ms) {
+/* Both formats start with the recipient, which one packet leaves out. Over a
+ * link LXMF sends the whole message, and compact only what follows the sender
+ * and signature. */
+static int send(rmobl_ptt *ptt, const uint8_t *message, size_t size, int compact,
+                uint32_t *id, uint64_t unix_seconds, uint64_t now_ms) {
     rnc_route route;
     pending_message *pending = NULL;
     uint64_t timeout;
     if (ptt == NULL || message == NULL || id == NULL || !ptt->messaging ||
-        size <= RMOBL_DESTINATION_SIZE || size > RMOBL_MESSAGE_CAPACITY) {
+        size <= RMOBL_DESTINATION_SIZE + (compact ? COMPACT_SIGNED : 0) ||
+        size > RMOBL_MESSAGE_CAPACITY) {
         return 0;
     }
     for (int i = 0; i < PENDING_SIZE && pending == NULL; ++i) {
@@ -344,7 +411,9 @@ int rmobl_ptt_message_send(rmobl_ptt *ptt, const uint8_t *message, size_t size, 
             return 0;
         }
     } else {
-        if (!send_over_link(ptt, &route, message, size, now_ms)) {
+        const size_t skipped = compact ? RMOBL_DESTINATION_SIZE + COMPACT_SIGNED : 0;
+        if (!send_over_link(ptt, &route, message + skipped, size - skipped, compact,
+                            now_ms)) {
             return 0;
         }
         memset(pending->hash, 0, sizeof(pending->hash));
@@ -353,6 +422,16 @@ int rmobl_ptt_message_send(rmobl_ptt *ptt, const uint8_t *message, size_t size, 
     *id = pending->id = ++ptt->last_message_id;
     rmobl_ptt_pump(ptt, unix_seconds, now_ms);
     return 1;
+}
+
+int rmobl_ptt_message_send(rmobl_ptt *ptt, const uint8_t *message, size_t size, uint32_t *id,
+                           uint64_t unix_seconds, uint64_t now_ms) {
+    return send(ptt, message, size, 0, id, unix_seconds, now_ms);
+}
+
+int rmobl_ptt_compact_send(rmobl_ptt *ptt, const uint8_t *message, size_t size, uint32_t *id,
+                           uint64_t unix_seconds, uint64_t now_ms) {
+    return send(ptt, message, size, 1, id, unix_seconds, now_ms);
 }
 
 int rmobl_ptt_message_take(rmobl_ptt *ptt, uint8_t *message, size_t capacity, size_t *size) {
@@ -373,17 +452,35 @@ int rmobl_ptt_message_take(rmobl_ptt *ptt, uint8_t *message, size_t capacity, si
     return 1;
 }
 
+static int stamp_material(const rmobl_ptt *ptt, const uint8_t *local,
+                          uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]) {
+    return material != NULL && ptt->messaging &&
+           rnc_node_destination_stamp_material(ptt->node, local, material) == RNC_OK;
+}
+
+static int set_stamp(rmobl_ptt *ptt, const uint8_t *local,
+                     const uint8_t stamp[RMOBL_STAMP_SIZE]) {
+    return stamp != NULL && ptt->messaging &&
+           rnc_node_set_stamp_emission(ptt->node, 0, RMOBL_STAMP_COST) == RNC_OK &&
+           rnc_node_set_destination_stamp(ptt->node, local, stamp) == RNC_OK;
+}
+
 int rmobl_ptt_messaging_stamp_material(const rmobl_ptt *ptt,
                                        uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]) {
-    return ptt != NULL && material != NULL && ptt->messaging &&
-           rnc_node_destination_stamp_material(ptt->node, ptt->message_destination,
-                                               material) == RNC_OK;
+    return ptt != NULL && stamp_material(ptt, ptt->message_destination, material);
+}
+
+int rmobl_ptt_compact_stamp_material(const rmobl_ptt *ptt,
+                                     uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]) {
+    return ptt != NULL && stamp_material(ptt, ptt->compact_destination, material);
 }
 
 int rmobl_ptt_messaging_set_stamp(rmobl_ptt *ptt, const uint8_t stamp[RMOBL_STAMP_SIZE]) {
-    return ptt != NULL && stamp != NULL && ptt->messaging &&
-           rnc_node_set_stamp_emission(ptt->node, 0, RMOBL_STAMP_COST) == RNC_OK &&
-           rnc_node_set_destination_stamp(ptt->node, ptt->message_destination, stamp) == RNC_OK;
+    return ptt != NULL && set_stamp(ptt, ptt->message_destination, stamp);
+}
+
+int rmobl_ptt_compact_set_stamp(rmobl_ptt *ptt, const uint8_t stamp[RMOBL_STAMP_SIZE]) {
+    return ptt != NULL && set_stamp(ptt, ptt->compact_destination, stamp);
 }
 
 int rmobl_ptt_message_sign(const rmobl_ptt *ptt, const uint8_t *data, size_t size,
@@ -420,4 +517,21 @@ int rmobl_ptt_message_address_of(const rmobl_ptt *ptt,
     return ptt != NULL && destination != NULL && address != NULL &&
            rnc_node_recall(ptt->node, destination, &announce) == RNC_OK &&
            rnc_destination_hash(message_name, &announce.identity, name_hash, address) == RNC_OK;
+}
+
+int rmobl_ptt_compact_address_of(rmobl_ptt *ptt,
+                                 const uint8_t address[RMOBL_DESTINATION_SIZE],
+                                 uint8_t compact[RMOBL_DESTINATION_SIZE],
+                                 uint64_t unix_seconds, uint64_t now_ms) {
+    rnc_announce heard;
+    uint8_t name_hash[10];
+    if (ptt == NULL || address == NULL || compact == NULL) {
+        return 0;
+    }
+    if (rnc_node_recall(ptt->node, address, &heard) != RNC_OK) {
+        (void)rnc_node_request_path(ptt->node, address, now_ms);
+        rmobl_ptt_pump(ptt, unix_seconds, now_ms);
+        return 0;
+    }
+    return rnc_destination_hash(compact_name, &heard.identity, name_hash, compact) == RNC_OK;
 }

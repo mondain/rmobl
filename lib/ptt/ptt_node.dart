@@ -45,10 +45,25 @@ class PttPayload extends PttEvent {
   final Uint8List data;
 }
 
-/// A private message arrived: the whole of it, as its sender made it.
+/// How a received message is laid out.
+enum MessageKind {
+  /// A whole LXMF message.
+  lxmf,
+
+  /// An `rmobl.pm` message from one packet: the sender's messaging address,
+  /// their signature and the body.
+  compactSigned,
+
+  /// The sender's messaging address and the body of an `rmobl.pm` message from
+  /// a link, which has shown who they are.
+  compactIdentified,
+}
+
+/// A private message arrived.
 class PttMessage extends PttEvent {
-  const PttMessage(this.data);
+  const PttMessage(this.data, [this.kind = MessageKind.lxmf]);
   final Uint8List data;
+  final MessageKind kind;
 }
 
 /// What became of a message [MessageNode.sendMessage] took.
@@ -62,8 +77,8 @@ class PttDelivery extends PttEvent {
 /// sender's key has not been heard.
 enum SenderCheck { genuine, forged, unknown }
 
-/// Private messages to and from the node's LXMF delivery destination. Events
-/// come from [PttNode.next].
+/// Private messages to and from the node's LXMF delivery destination, and its
+/// `rmobl.pm` one. Events come from [PttNode.next].
 abstract interface class MessageNode implements PttNode {
   /// Receives messages from now on. Announces for them carry [appData].
   bool startMessaging(Uint8List appData);
@@ -86,6 +101,24 @@ abstract interface class MessageNode implements PttNode {
   Uint8List? messageAddressOf(Uint8List destination);
 
   Uint8List signMessage(Uint8List data);
+
+  /// The `rmobl.pm` destination, and what [messageDestination] and the members
+  /// above do for it.
+  Uint8List get compactDestination;
+
+  void announceCompact();
+
+  Uint8List get compactStampMaterial;
+
+  bool setCompactStamp(Uint8List stamp);
+
+  /// The `rmobl.pm` destination of whoever has the messaging [address], or
+  /// null until they have been heard.
+  Uint8List? compactAddressOf(Uint8List address);
+
+  /// As [sendMessage]. [message] is the recipient's `rmobl.pm` destination, the
+  /// sender's messaging address, their signature and the body.
+  int? sendCompact(Uint8List message);
 
   SenderCheck checkSender(
     Uint8List sender,

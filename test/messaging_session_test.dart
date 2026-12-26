@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rmobl/messaging/deflate.dart';
 import 'package:rmobl/messaging/messaging.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
 import 'package:rmobl/ptt/ptt_session.dart';
@@ -14,7 +15,11 @@ void main() {
 
   void create() {
     node = FakeMessageNode();
-    messaging = Messaging(storage: MemoryStorage().storage, sha256: fakeDigest);
+    messaging = Messaging(
+      storage: MemoryStorage().storage,
+      sha256: fakeDigest,
+      compression: deflate,
+    );
     harness = PttHarness(node: node, messaging: messaging);
     session = harness.session;
   }

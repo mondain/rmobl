@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rmobl/messaging/compact.dart';
+import 'package:rmobl/messaging/deflate.dart';
 import 'package:rmobl/messaging/lxmf.dart';
 import 'package:rmobl/messaging/messaging.dart';
 import 'package:rmobl/ptt/ptt_node.dart';
@@ -21,6 +23,7 @@ void main() {
   Messaging create() => Messaging(
     storage: memory.storage,
     sha256: fakeDigest,
+    compression: deflate,
     stamp: PttStamp(memory.storage, (material) {
       searches.add(Completer());
       return searches.last.future;
@@ -304,5 +307,163 @@ void main() {
 
     expect(texts(alex), hasLength(Messaging.maxPerConversation));
     expect(texts(alex).first, '1');
+  });
+
+  group('rmobl.pm', () {
+    Uint8List body(String text, {int number = 7}) =>
+        CompactBody(number: number, text: text).encode(deflate);
+
+    PttMessage signed(String text, {int number = 7}) => PttMessage(
+      Uint8List.fromList([
+        ...bytesOf(alex),
+        ...List.filled(64, 3),
+        ...body(text, number: number),
+      ]),
+      MessageKind.compactSigned,
+    );
+
+    PttMessage identified(String text) => PttMessage(
+      Uint8List.fromList([...bytesOf(alex), ...body(text)]),
+      MessageKind.compactIdentified,
+    );
+
+    test('LXMF is what messages are sent in until changed', () async {
+      expect(messaging.format, MessageFormat.lxmf);
+      await connect();
+      node.compactHeard[alex] = alexCompact;
+      messaging.send(alex, 'hello');
+
+      expect(node.sentMessages, hasLength(1));
+      expect(node.sentCompact, isEmpty);
+    });
+
+    test('the chosen format is kept', () async {
+      messaging.format = MessageFormat.compact;
+      await pumpEventQueue();
+      final again = create();
+      await again.load();
+
+      expect(again.format, MessageFormat.compact);
+    });
+
+    test('sends compactly, signed, and notes its delivery', () async {
+      await connect();
+      node.compactHeard[alex] = alexCompact;
+      messaging.format = MessageFormat.compact;
+      messaging.send(alex, 'hello');
+
+      expect(node.sentMessages, isEmpty);
+      final sent = node.sentCompact.single;
+      expect(sent.sublist(0, 16), bytesOf(alexCompact));
+      expect(sent.sublist(16, 32), bytesOf(ownAddress));
+      expect(CompactBody.decode(sent.sublist(96), deflate).text, 'hello');
+
+      messaging.handle(const PttDelivery(101, delivered: true));
+      expect(state(alex), MessageState.delivered);
+    });
+
+    test('a message keeps the format it was sent in', () async {
+      await connect();
+      node.compactHeard[alex] = alexCompact;
+      messaging.send(sam, 'first');
+      messaging.send(alex, 'second');
+      messaging.format = MessageFormat.compact;
+      messaging.handle(const PttDelivery(1, delivered: true));
+
+      expect(node.sentMessages, hasLength(2));
+      expect(node.sentCompact, isEmpty);
+    });
+
+    test('waits to hear of them, then says why it failed', () async {
+      await connect();
+      messaging.format = MessageFormat.compact;
+      messaging.send(alex, 'hello');
+      pass(10);
+      expect(state(alex), MessageState.sending);
+      pass(25);
+
+      expect(state(alex), MessageState.failed);
+      expect(
+        messaging.conversation(alex).last.reason,
+        'Not delivered: they have not been heard taking rmobl.pm',
+      );
+      // It never goes out another way.
+      expect(node.sentMessages, isEmpty);
+
+      await pumpEventQueue();
+      final again = create();
+      await again.load();
+      expect(again.conversation(alex).last.reason, isNotNull);
+    });
+
+    test('receives a signed message into the same conversation', () async {
+      await connect();
+      messaging.handle(arrival(alex, text: 'in LXMF'));
+      messaging.handle(signed('compactly'));
+
+      expect(texts(alex), ['in LXMF', 'compactly']);
+      expect(messaging.conversation(alex).last.verified, isTrue);
+      expect(node.checked, [
+        ...bytesOf(ownCompact),
+        ...bytesOf(alex),
+        ...body('compactly'),
+      ]);
+    });
+
+    test('drops a forged message, and a repeated one', () async {
+      await connect();
+      node.check = SenderCheck.forged;
+      messaging.handle(signed('forged'));
+      node.check = SenderCheck.genuine;
+      messaging.handle(signed('once'));
+      messaging.handle(signed('once'));
+      messaging.handle(signed('once', number: 8));
+
+      expect(texts(alex), ['once', 'once']);
+    });
+
+    test('a sender the link has shown needs no signature', () async {
+      await connect();
+      node.check = SenderCheck.unknown;
+      messaging.handle(identified('long one'));
+
+      expect(texts(alex), ['long one']);
+      expect(messaging.conversation(alex).single.verified, isTrue);
+      expect(node.checked, isNull);
+    });
+
+    test('ignores what it cannot read', () async {
+      await connect();
+      for (final kind in [
+        MessageKind.compactSigned,
+        MessageKind.compactIdentified,
+      ]) {
+        messaging.handle(PttMessage(Uint8List(3), kind));
+        messaging.handle(PttMessage(Uint8List(120), kind));
+      }
+
+      expect(messaging.addresses, isEmpty);
+    });
+
+    test('is announced too, with its own stamp', () async {
+      final compactSearches = <Completer<Uint8List>>[];
+      messaging = Messaging(
+        storage: memory.storage,
+        sha256: fakeDigest,
+        compression: deflate,
+        compactStamp: PttStamp(memory.storage, (material) {
+          compactSearches.add(Completer());
+          return compactSearches.last.future;
+        }, entry: StorageEntry.compactStamp),
+      );
+      await connect();
+      expect(node.compactAnnounces, 1);
+      compactSearches.single.complete(Uint8List.fromList([0x0b, 1]));
+      await pumpEventQueue();
+
+      expect(node.compactStamp, [0x0b, 1]);
+      expect(node.compactAnnounces, 2);
+      expect(memory.stored[StorageEntry.compactStamp], isNotNull);
+    });
   });
 }

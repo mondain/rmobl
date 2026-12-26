@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rmobl/contacts/contact.dart';
 import 'package:rmobl/main.dart';
+import 'package:rmobl/messaging/deflate.dart';
 import 'package:rmobl/messaging/messaging.dart';
 import 'package:rmobl/ptt/identity_dialogs.dart';
 import 'package:rmobl/ptt/identity_text.dart';
@@ -19,7 +20,11 @@ void main() {
 
   setUp(() {
     node = FakeMessageNode();
-    messaging = Messaging(storage: MemoryStorage().storage, sha256: fakeDigest);
+    messaging = Messaging(
+      storage: MemoryStorage().storage,
+      sha256: fakeDigest,
+      compression: deflate,
+    );
     harness = PttHarness(node: node, messaging: messaging);
     contacts = MemoryContactsStore();
   });
@@ -254,6 +259,43 @@ void main() {
     // Choosing them opens the conversation: there is no one to call.
     await tap(tester, 'Sam');
     expect(find.byIcon(Icons.send), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('the message format is chosen on the messages screen', (
+    tester,
+  ) async {
+    await start(tester);
+    await open(tester, 'Messages');
+    await open(tester, 'Message format');
+
+    CheckedPopupMenuItem<MessageFormat> item(String label) => tester.widget(
+      find.widgetWithText(CheckedPopupMenuItem<MessageFormat>, label),
+    );
+    expect(item('LXMF (Sideband and RMobl)').checked, isTrue);
+    await tap(tester, 'rmobl.pm (RMobl only, smaller)');
+
+    expect(messaging.format, MessageFormat.compact);
+    await open(tester, 'Message format');
+    expect(item('rmobl.pm (RMobl only, smaller)').checked, isTrue);
+    await finish(tester);
+  });
+
+  testWidgets('says why a message could not be delivered', (tester) async {
+    contacts.contacts = [Contact(name: 'Alex', messageAddress: alex)];
+    await start(tester);
+    messaging.format = MessageFormat.compact;
+    await open(tester, 'Contacts');
+    await open(tester, 'Message Alex');
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    await open(tester, 'Send');
+    await tester.pump(const Duration(seconds: 31));
+
+    expect(
+      find.textContaining('they have not been heard taking rmobl.pm'),
+      findsOneWidget,
+    );
     await finish(tester);
   });
 }

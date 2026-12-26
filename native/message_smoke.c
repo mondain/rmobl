@@ -22,7 +22,9 @@ enum { ALICE, BOB };
 typedef struct end {
     rmobl_ptt *ptt;
     uint8_t destination[RMOBL_DESTINATION_SIZE];
+    uint8_t compact[RMOBL_DESTINATION_SIZE];
     int messages, delivered, failed;
+    int kind; /* of the last message taken */
     uint32_t last_id;
     uint8_t message[RMOBL_MESSAGE_CAPACITY];
     size_t message_size;
@@ -132,6 +134,8 @@ static void drain(void) {
                 } else if (type == RMOBL_PTT_PAYLOAD) {
                     e->payloads++;
                 } else if (type == RMOBL_PTT_MESSAGE) {
+                    CHECK(size == 1);
+                    e->kind = data[0];
                     CHECK(rmobl_ptt_message_take(e->ptt, e->message, sizeof(e->message),
                                                  &e->message_size) == 1);
                     e->messages++;
@@ -230,7 +234,76 @@ static void exchange(int from, int to, size_t size) {
     CHECK(ends[from].failed == failed);
 }
 
-static void connect_peer(void) {
+/* An rmobl.pm message: in one packet it says who sent it and is signed, and
+ * over a link the identified sender is named and nothing else is added. */
+static void compact_exchange(int from, int to, size_t body) {
+    static uint8_t message[RMOBL_MESSAGE_CAPACITY];
+    const size_t signed_size = RMOBL_DESTINATION_SIZE + RMOBL_SIGNATURE_SIZE;
+    const size_t size = RMOBL_DESTINATION_SIZE + signed_size + body;
+    const int received = ends[to].messages, delivered = ends[from].delivered;
+    const uint8_t *bytes = message + RMOBL_DESTINATION_SIZE;
+    uint32_t id = 0;
+    memcpy(message, ends[to].compact, RMOBL_DESTINATION_SIZE);
+    memcpy(message + RMOBL_DESTINATION_SIZE, ends[from].destination, RMOBL_DESTINATION_SIZE);
+    for (size_t i = 2 * RMOBL_DESTINATION_SIZE; i < size; ++i) {
+        message[i] = (uint8_t)(i * 11);
+    }
+    CHECK(rmobl_ptt_compact_send(ends[from].ptt, message, size, &id, UNIX_SECONDS, now) == 1);
+    run(20000);
+    CHECK(ends[to].messages == received + 1);
+    CHECK(ends[from].delivered == delivered + 1 && ends[from].last_id == id);
+    if (signed_size + body <= 383) {
+        CHECK(ends[to].kind == RMOBL_MESSAGE_COMPACT_SIGNED);
+        CHECK(ends[to].message_size == signed_size + body);
+        CHECK(memcmp(ends[to].message, bytes, signed_size + body) == 0);
+    } else {
+        CHECK(ends[to].kind == RMOBL_MESSAGE_COMPACT_IDENTIFIED);
+        CHECK(ends[to].message_size == RMOBL_DESTINATION_SIZE + body);
+        CHECK(memcmp(ends[to].message, ends[from].destination, RMOBL_DESTINATION_SIZE) == 0);
+        CHECK(memcmp(ends[to].message + RMOBL_DESTINATION_SIZE, bytes + signed_size,
+                     body) == 0);
+    }
+}
+
+static void compact_messages(void) {
+    uint8_t found[RMOBL_DESTINATION_SIZE], unheard[RMOBL_DESTINATION_SIZE] = {7};
+    uint8_t material[RMOBL_STAMP_MATERIAL_SIZE];
+    for (int i = 0; i < ENDS; ++i) {
+        CHECK(rmobl_ptt_compact_destination(ends[i].ptt, ends[i].compact) == 1);
+        CHECK(memcmp(ends[i].compact, ends[i].destination, RMOBL_DESTINATION_SIZE) != 0);
+        CHECK(rmobl_ptt_compact_stamp_material(ends[i].ptt, material) == 1);
+        CHECK(memcmp(material, ends[i].compact, RMOBL_DESTINATION_SIZE) == 0);
+        CHECK(rmobl_ptt_compact_announce(ends[i].ptt, UNIX_SECONDS, now) == 1);
+        run(5000);
+    }
+    /* Someone known by their messaging address can be written to compactly. */
+    CHECK(rmobl_ptt_compact_address_of(ends[ALICE].ptt, ends[BOB].destination, found,
+                                       UNIX_SECONDS, now) == 1);
+    CHECK(memcmp(found, ends[BOB].compact, sizeof(found)) == 0);
+    CHECK(rmobl_ptt_compact_address_of(ends[ALICE].ptt, unheard, found,
+                                       UNIX_SECONDS, now) == 0);
+    run(1000);
+
+    compact_exchange(ALICE, BOB, 5);
+    compact_exchange(BOB, ALICE, 383 - 80);
+    compact_exchange(ALICE, BOB, 383 - 80 + 1);
+    compact_exchange(BOB, ALICE, 3000);
+    exchange(ALICE, BOB, 200);
+    CHECK(ends[BOB].kind == RMOBL_MESSAGE_LXMF);
+}
+
+static void disconnect_peer(void) {
+    rnc_resource_free(peer.resource);
+    peer.resource = NULL;
+    rnc_link_free(peer.link);
+    peer.link = NULL;
+    peer.active = 0;
+    rnc_node_free(peer.node);
+    peer.node = NULL;
+    CHECK(rnc_node_remove_interface(relay, PEER_INTERFACE) == RNC_OK);
+}
+
+static void connect_peer(const uint8_t to[RMOBL_DESTINATION_SIZE]) {
     static rnc_route route;
     peer.random_state = 201;
     CHECK(rnc_identity_generate(&peer.identity, fixture_random, &peer.random_state) == RNC_OK);
@@ -238,9 +311,9 @@ static void connect_peer(void) {
     CHECK(peer.node != NULL);
     CHECK(rnc_node_add_interface(peer.node, 1, 10000000) == RNC_OK);
     CHECK(rnc_node_add_interface(relay, PEER_INTERFACE, 10000000) == RNC_OK);
-    CHECK(rnc_node_request_path(peer.node, ends[BOB].destination, now) == RNC_OK);
+    CHECK(rnc_node_request_path(peer.node, to, now) == RNC_OK);
     run(10000);
-    CHECK(rnc_node_lookup(peer.node, ends[BOB].destination, now, &route) == RNC_OK);
+    CHECK(rnc_node_lookup(peer.node, to, now, &route) == RNC_OK);
     peer.recipient = route.announce.identity;
     peer.link = rnc_link_new(fixture_random, &peer.random_state);
     CHECK(rnc_link_open(peer.link, &route.announce, now) == RNC_OK);
@@ -257,7 +330,7 @@ static void from_a_stock_client(void) {
     static uint8_t message[2000];
     const rnc_resource_options compressed = {1, NULL, 0, NULL, 0};
     int received = ends[BOB].messages;
-    connect_peer();
+    connect_peer(ends[BOB].destination);
 
     /* A short message is one packet over the link, and is proved. */
     memcpy(message, ends[BOB].destination, RMOBL_DESTINATION_SIZE);
@@ -286,11 +359,16 @@ static void from_a_stock_client(void) {
     run(2000);
     CHECK(ends[BOB].messages == received + 2);
 
-    rnc_resource_free(peer.resource);
-    rnc_link_free(peer.link);
-    peer.link = NULL;
-    rnc_node_free(peer.node);
-    peer.node = NULL;
+    disconnect_peer();
+
+    /* Over rmobl.pm, a sender who has not said who they are is not heard. */
+    received = ends[BOB].messages;
+    connect_peer(ends[BOB].compact);
+    CHECK(rnc_link_send_packet_hashed(peer.link, 0, message, 200, now,
+                                      peer.sent_hash) == RNC_OK);
+    run(2000);
+    CHECK(ends[BOB].messages == received);
+    disconnect_peer();
 }
 
 /* A recipient can tell who signed. */
@@ -438,6 +516,7 @@ int main(void) {
     CHECK(rmobl_ptt_message_address_of(ends[ALICE].ptt, voice, found) == 1);
     CHECK(memcmp(found, ends[BOB].destination, sizeof(found)) == 0);
     CHECK(rmobl_ptt_message_address_of(ends[ALICE].ptt, unheard, found) == 0);
+    compact_messages();
     from_a_stock_client();
 
     for (int i = 0; i < ENDS; ++i) {

@@ -7,9 +7,19 @@ import '../network/network_session.dart';
 import '../ptt/ptt_node.dart';
 import '../ptt/ptt_stamp.dart';
 import '../storage/app_storage.dart';
+import 'compact.dart';
 import 'lxmf.dart';
 
 enum MessageState { sending, delivered, failed, received }
+
+/// What messages are sent in. Both are always received.
+enum MessageFormat {
+  /// Read by Sideband and others, and by RMobl.
+  lxmf,
+
+  /// Read by RMobl only; smaller.
+  compact,
+}
 
 /// One message of a conversation with [address].
 class ChatMessage {
@@ -21,6 +31,8 @@ class ChatMessage {
     required this.state,
     this.verified = true,
     this.read = true,
+    this.reason,
+    this.sendAs = MessageFormat.lxmf,
   });
 
   factory ChatMessage.fromJson(Map<String, Object?> json) => ChatMessage(
@@ -31,6 +43,7 @@ class ChatMessage {
     state: MessageState.values.byName(json['state']! as String),
     verified: json['unverified'] != true,
     read: json['unread'] != true,
+    reason: json['reason'] as String?,
   );
 
   final String id;
@@ -47,6 +60,12 @@ class ChatMessage {
   final bool verified;
   bool read;
 
+  /// Why it was not delivered, when there is more to say than that.
+  String? reason;
+
+  /// What to send it in, as chosen when it was written.
+  final MessageFormat sendAs;
+
   bool get outgoing => state != MessageState.received;
 
   Map<String, Object> toJson() => {
@@ -57,14 +76,16 @@ class ChatMessage {
     'state': state.name,
     if (!verified) 'unverified': true,
     if (!read) 'unread': true,
+    'reason': ?reason,
   };
 }
 
 /// A received message waiting for its sender's key.
 class _Held {
-  _Held(this.received, this.message);
+  _Held(this.signed, this.signature, this.message);
 
-  final ReceivedLxmf received;
+  final Uint8List signed;
+  final Uint8List signature;
   final ChatMessage message;
   int ticks = 0;
 }
@@ -75,7 +96,9 @@ class Messaging extends ChangeNotifier {
   Messaging({
     required this._storage,
     required this._sha256,
+    required this.compression,
     this._stamp,
+    this._compactStamp,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -105,11 +128,16 @@ class Messaging extends ChangeNotifier {
   final AppStorage _storage;
   final Digest _sha256;
   final PttStamp? _stamp;
+  final PttStamp? _compactStamp;
+  final Compression compression;
   final DateTime Function() _clock;
 
   final _messages = <ChatMessage>[];
   final _outbox = <ChatMessage>[];
   final _held = <_Held>[];
+  MessageFormat _format = MessageFormat.lxmf;
+  // Set once the user chooses, which what is read later must not undo.
+  bool _formatChosen = false;
   String? _shown;
   // The history is read, then written by one write at a time.
   Future<void> _saved = Future.value();
@@ -132,6 +160,15 @@ class Messaging extends ChangeNotifier {
 
   Future<void> _load() async {
     try {
+      final format = await _storage.read(StorageEntry.messageFormat);
+      if (!_formatChosen && format == MessageFormat.compact.name) {
+        _format = MessageFormat.compact;
+        notifyListeners();
+      }
+    } catch (_) {
+      // LXMF it is.
+    }
+    try {
       final contents = await _storage.read(StorageEntry.messages);
       if (contents == null) return;
       final loaded = [
@@ -150,6 +187,18 @@ class Messaging extends ChangeNotifier {
     } catch (_) {
       // A damaged history is not worth losing new messages over.
     }
+  }
+
+  MessageFormat get format => _format;
+
+  set format(MessageFormat format) {
+    _formatChosen = true;
+    if (format == _format) return;
+    _format = format;
+    _saved = _saved
+        .then((_) => _storage.write(StorageEntry.messageFormat, format.name))
+        .catchError((Object _) {});
+    notifyListeners();
   }
 
   bool get connectedNow => _node != null;
@@ -201,6 +250,7 @@ class Messaging extends ChangeNotifier {
       text: body,
       time: now,
       state: _node == null ? MessageState.failed : MessageState.sending,
+      sendAs: _format,
     );
     _add(message);
     if (_node == null) return;
@@ -221,37 +271,69 @@ class Messaging extends ChangeNotifier {
     _node = node;
     _run = run;
     _ownAddress = hexString(node.messageDestination);
-    unawaited(_announce(node, run, ++_connection));
+    unawaited(_announceBoth(node, run, ++_connection));
     notifyListeners();
+  }
+
+  Future<void> _announceBoth(
+    MessageNode node,
+    void Function(void Function()) run,
+    int connection,
+  ) async {
+    // Both are on the air at once, stamped as each stamp is found.
+    await Future.wait([
+      _announce(
+        run,
+        connection,
+        _stamp,
+        () => node.messageStampMaterial,
+        node.setMessageStamp,
+        node.announceMessaging,
+      ),
+      _announce(
+        run,
+        connection,
+        _compactStamp,
+        () => node.compactStampMaterial,
+        node.setCompactStamp,
+        node.announceCompact,
+      ),
+    ]);
   }
 
   /// Announces with a stamp, without which some nodes pass nothing on. Until
   /// one has been found, announces without.
   Future<void> _announce(
-    MessageNode node,
     void Function(void Function()) run,
     int connection,
+    PttStamp? stamps,
+    Uint8List Function() material,
+    bool Function(Uint8List) setStamp,
+    void Function() announce,
   ) async {
-    final stamps = _stamp;
     final saved = await stamps?.saved();
     if (connection != _connection) return;
-    final stamped = saved != null && node.setMessageStamp(saved);
-    run(node.announceMessaging);
+    final stamped = saved != null && setStamp(saved);
+    run(announce);
     if (stamps == null || stamped) return;
     final Uint8List found;
     try {
-      found = await stamps.search(node.messageStampMaterial);
+      found = await stamps.search(material());
     } catch (_) {
       return;
     }
     if (connection != _connection) return;
-    if (node.setMessageStamp(found)) run(node.announceMessaging);
+    if (setStamp(found)) run(announce);
   }
 
   void handle(PttEvent event) {
     switch (event) {
-      case PttMessage(:final data):
-        _receive(data);
+      case PttMessage(:final data, :final kind):
+        try {
+          _receive(data, kind);
+        } on FormatException {
+          // Not a message that can be read.
+        }
       case PttDelivery(:final id, :final delivered):
         if (id != _sendingId) return;
         _finish(delivered ? MessageState.delivered : MessageState.failed);
@@ -266,6 +348,10 @@ class Messaging extends ChangeNotifier {
     }
     if (_sending == null || _sendingId != null) return;
     if (++_trying >= _giveUpAfter) {
+      if (_sending!.sendAs == MessageFormat.compact) {
+        _sending!.reason =
+            'Not delivered: they have not been heard taking rmobl.pm';
+      }
       _finish(MessageState.failed);
       _advance();
     } else if (_trying % _retryEvery == 0) {
@@ -304,14 +390,33 @@ class Messaging extends ChangeNotifier {
   void _offer() {
     final node = _node!;
     final message = _sending!;
-    _sendingId = node.sendMessage(
-      LxmfMessage(
-        destination: _bytes(message.address),
-        source: node.messageDestination,
-        time: message.time,
-        content: message.text,
-      ).encode(sign: node.signMessage, sha256: _sha256),
-    );
+    final address = _bytes(message.address);
+    switch (message.sendAs) {
+      case MessageFormat.lxmf:
+        _sendingId = node.sendMessage(
+          LxmfMessage(
+            destination: address,
+            source: node.messageDestination,
+            time: message.time,
+            content: message.text,
+          ).encode(sign: node.signMessage, sha256: _sha256),
+        );
+      case MessageFormat.compact:
+        final destination = node.compactAddressOf(address);
+        if (destination == null) return;
+        _sendingId = node.sendCompact(
+          signCompact(
+            recipient: destination,
+            sender: node.messageDestination,
+            body: CompactBody(
+              // The same at every try, so that it is one message.
+              number: message.time.millisecondsSinceEpoch & 0xffffffff,
+              text: message.text,
+            ).encode(compression),
+            sign: node.signMessage,
+          ),
+        );
+    }
   }
 
   void _finish(MessageState state) {
@@ -323,50 +428,81 @@ class Messaging extends ChangeNotifier {
     _changed();
   }
 
-  void _receive(Uint8List data) {
-    final ReceivedLxmf received;
-    try {
-      received = ReceivedLxmf.decode(data, sha256: _sha256);
-    } on FormatException {
-      return;
+  void _receive(Uint8List data, MessageKind kind) {
+    switch (kind) {
+      case MessageKind.lxmf:
+        final received = ReceivedLxmf.decode(data, sha256: _sha256);
+        final message = received.message;
+        if (hexString(message.destination) != _ownAddress) return;
+        _accept(
+          id: hexString(received.id),
+          address: hexString(message.source),
+          text: [
+            message.title,
+            message.content,
+          ].where((part) => part.isNotEmpty).join('\n'),
+          signed: received.signed,
+          signature: received.signature,
+        );
+      case MessageKind.compactSigned:
+      case MessageKind.compactIdentified:
+        // Both start with the sender; only a single packet has to sign.
+        const addressSize = 16, signatureSize = 64;
+        final signed = kind == MessageKind.compactSigned;
+        final start = signed ? addressSize + signatureSize : addressSize;
+        if (data.length < start) return;
+        final sender = data.sublist(0, addressSize);
+        final body = data.sublist(start);
+        _accept(
+          id: hexString(_sha256(Uint8List.fromList([...sender, ...body]))),
+          address: hexString(sender),
+          text: CompactBody.decode(body, compression).text,
+          signed: signed
+              ? compactSigned(_node!.compactDestination, sender, body)
+              : null,
+          signature: signed ? data.sublist(addressSize, start) : null,
+        );
     }
-    final message = received.message;
-    final id = hexString(received.id);
-    final text = [
-      message.title,
-      message.content,
-    ].where((part) => part.isNotEmpty).join('\n');
-    if (hexString(message.destination) != _ownAddress ||
-        text.isEmpty ||
+  }
+
+  /// Takes a message in. Without a signature, the link it came over has
+  /// already shown who sent it.
+  void _accept({
+    required String id,
+    required String address,
+    required String text,
+    required Uint8List? signed,
+    required Uint8List? signature,
+  }) {
+    if (text.isEmpty ||
         _messages.any((known) => known.id == id) ||
         _held.any((held) => held.message.id == id)) {
       return;
     }
-    final address = hexString(message.source);
-    _check(
-      _Held(
-        received,
-        ChatMessage(
-          id: id,
-          address: address,
-          text: text,
-          time: _clock(),
-          state: MessageState.received,
-          verified: false,
-          read: address == _shown,
-        ),
-      ),
+    final message = ChatMessage(
+      id: id,
+      address: address,
+      text: text,
+      time: _clock(),
+      state: MessageState.received,
+      verified: signed == null,
+      read: address == _shown,
     );
+    if (signed == null) {
+      _add(message);
+    } else {
+      _check(_Held(signed, signature!, message));
+    }
   }
 
   /// Shows a message once its signature can be judged, or there is no more
   /// waiting for the key to judge it.
   void _check(_Held held) {
-    final received = held.received;
+    final message = held.message;
     final check = _node!.checkSender(
-      received.message.source,
-      received.signed,
-      received.signature,
+      _bytes(message.address),
+      held.signed,
+      held.signature,
     );
     if (check == SenderCheck.unknown && held.ticks < _checkFor) {
       if (!_held.contains(held)) _held.add(held);
@@ -374,7 +510,6 @@ class Messaging extends ChangeNotifier {
     }
     _held.remove(held);
     if (check == SenderCheck.forged) return;
-    final message = held.message;
     message.read = message.address == _shown;
     _add(
       check == SenderCheck.genuine

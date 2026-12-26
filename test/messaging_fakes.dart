@@ -12,6 +12,10 @@ final ownAddress = '0a' * 16;
 final alex = 'a1' * 16;
 final sam = '5a' * 16;
 
+/// The `rmobl.pm` destinations of the node under test and of Alex.
+final ownCompact = '0c' * 16;
+final alexCompact = 'ac' * 16;
+
 Uint8List bytesOf(String hex) => Uint8List.fromList([
   for (var i = 0; i < hex.length; i += 2)
     int.parse(hex.substring(i, i + 2), radix: 16),
@@ -97,12 +101,55 @@ class FakeMessageNode extends FakePttNode implements MessageNode {
   @override
   Uint8List signMessage(Uint8List data) => Uint8List(64);
 
+  int compactAnnounces = 0;
+  List<int>? compactStamp;
+  final sentCompact = <Uint8List>[];
+
+  /// `rmobl.pm` destinations by the messaging address of those heard.
+  final compactHeard = <String, String>{};
+
+  /// What the last signature was checked against.
+  Uint8List? checked;
+
+  @override
+  Uint8List get compactDestination => bytesOf(ownCompact);
+
+  @override
+  void announceCompact() => compactAnnounces++;
+
+  @override
+  Uint8List get compactStampMaterial => Uint8List(90)..[0] = 0x0b;
+
+  @override
+  bool setCompactStamp(Uint8List stamp) {
+    if (stamp.first != 0x0b) return false;
+    compactStamp = stamp.toList();
+    return true;
+  }
+
+  @override
+  Uint8List? compactAddressOf(Uint8List address) {
+    final compact = compactHeard[hexString(address)];
+    return compact == null ? null : bytesOf(compact);
+  }
+
+  @override
+  int? sendCompact(Uint8List message) {
+    if (!canSend) return null;
+    sentCompact.add(message);
+    report(PttSend(Uint8List.fromList('compact'.codeUnits)));
+    return 100 + sentCompact.length;
+  }
+
   @override
   SenderCheck checkSender(
     Uint8List sender,
     Uint8List data,
     Uint8List signature,
-  ) => check;
+  ) {
+    checked = data;
+    return check;
+  }
 }
 
 class MemoryStorage {
