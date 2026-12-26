@@ -29,6 +29,13 @@
     <li><strong>Microphone.</strong> Used only while you hold to talk or are in
     a call. The audio is sent to the person you are talking to, encrypted
     between your two devices, and is not recorded or kept.</li>
+    <li><strong>Messages.</strong> On Android, iOS and Linux, the text messages
+    you send and receive are encrypted on the way and go to the address you
+    write to. The history is stored unencrypted on your device, up to the latest
+    500 messages of each conversation, until you delete it. If you have your
+    device's backup turned on, your platform may include it. Anyone who has your
+    messaging address can write to you. The address may be shared with another
+    app, such as Sideband, if you give both the same identity.</li>
     <li><strong>Identity key.</strong> The app creates a key on your device that
     gives it its Reticulum destination. On Android and iOS it stays on the device
     and is left out of backups. On Linux it is an unencrypted file that only your
@@ -44,8 +51,9 @@
   </ul>
 
   <h2>What others can see</h2>
-  <p>When you connect, RMobl announces your destination and public key to the
-  Reticulum network you connect to, so that others can reach you. The operator
+  <p>When you connect, RMobl announces your destination, your messaging address
+  and public key to the Reticulum network you connect to, so that others can
+  reach you. The messaging announcement carries the name "RMobl". The operator
   of the server you choose, and others on the network, can see that
   announcement, your network address as far as the server sees it, and when and
   how much encrypted traffic passes. Devices you have listed exchange small
@@ -55,7 +63,8 @@
 
   <h2>Sharing, keeping and deleting</h2>
   <p>The developer collects, sells and shares nothing, and so keeps nothing.
-  Data on your device stays until you delete it. Delete a contact in the app, or
+  Data on your device stays until you delete it. Delete a contact or a
+  conversation in the app, or
   clear the app's data or uninstall it to remove everything on Android. On iOS
   the identity key is kept in the Keychain and may survive uninstalling;
   importing another identity replaces it. On Linux, delete the folder

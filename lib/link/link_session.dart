@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../messaging/messaging.dart';
 import '../network/network_session.dart';
 import '../network/packet_transport.dart';
 import '../ptt/identity_file.dart';
@@ -37,7 +38,11 @@ class LinkSession extends ChangeNotifier {
     required this._messagingAddress,
     required this._createNode,
     required this._connect,
+    this.messaging,
   });
+
+  /// Private messages, carried by the node where it can.
+  final Messaging? messaging;
 
   static const maxPeers = 20;
   static const _tickInterval = Duration(milliseconds: 250);
@@ -240,6 +245,9 @@ class LinkSession extends ChangeNotifier {
       _message = 'Connected. Choose a peer.';
       _ticker = Timer.periodic(_tickInterval, (_) => run(_tick));
       run((node) => node.announce());
+      if (node case final MessageNode messages) {
+        messaging?.connected(messages, (action) => run((_) => action()));
+      }
       notify();
       // Some nodes pass the unstamped announce on, so it is sent regardless.
       if (!stamped) unawaited(_prepare(node, connection));
@@ -383,6 +391,7 @@ class LinkSession extends ChangeNotifier {
   void _tick(PttNode node) {
     node.tick();
     _ticks++;
+    messaging?.tick();
     for (final feature in _features) {
       feature.tick();
     }
@@ -505,8 +514,9 @@ class LinkSession extends ChangeNotifier {
         return true;
       case PttPayload(:final data):
         return data.isNotEmpty && _payload(node, data);
-      // Nothing starts messaging on a session's node yet.
+      // Its listeners are its own.
       case PttMessage() || PttDelivery():
+        messaging?.handle(event);
         return false;
     }
   }
@@ -632,6 +642,7 @@ class LinkSession extends ChangeNotifier {
       feature.dropped();
     }
     _claimed = false;
+    messaging?.disconnected();
     final transport = _transport;
     _transport = null;
     final closing = transport?.close().then<void>(

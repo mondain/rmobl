@@ -411,3 +411,13 @@ int rmobl_ptt_message_verify(rmobl_ptt *ptt, const uint8_t sender[RMOBL_DESTINAT
 int rmobl_sha256(const uint8_t *data, size_t size, uint8_t digest[32]) {
     return digest != NULL && rnc_hash(data, size, digest) == RNC_OK;
 }
+
+int rmobl_ptt_message_address_of(const rmobl_ptt *ptt,
+                                 const uint8_t destination[RMOBL_DESTINATION_SIZE],
+                                 uint8_t address[RMOBL_DESTINATION_SIZE]) {
+    rnc_announce announce;
+    uint8_t name_hash[10];
+    return ptt != NULL && destination != NULL && address != NULL &&
+           rnc_node_recall(ptt->node, destination, &announce) == RNC_OK &&
+           rnc_destination_hash(message_name, &announce.identity, name_hash, address) == RNC_OK;
+}

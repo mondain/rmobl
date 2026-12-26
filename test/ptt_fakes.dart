@@ -9,6 +9,7 @@ import 'package:rmobl/audio/voice_audio.dart';
 import 'package:rmobl/audio/voice_codec.dart';
 import 'package:rmobl/contacts/contact.dart';
 import 'package:rmobl/contacts/contacts_store.dart';
+import 'package:rmobl/messaging/messaging.dart';
 import 'package:rmobl/ptt/identity_file.dart';
 import 'package:rmobl/network/packet_transport.dart';
 import 'package:rmobl/ptt/ptt_identity.dart';
@@ -50,6 +51,9 @@ class FakePttNode implements PttNode {
 
   void _send(String what) =>
       _events.add(PttSend(Uint8List.fromList(what.codeUnits)));
+
+  /// Reports [event], as a node would.
+  void report(PttEvent event) => _events.add(event);
 
   @override
   Uint8List get destination => destinationOf(local);
@@ -317,9 +321,13 @@ class FakeCallDevice implements CallDevice {
 }
 
 class PttHarness {
+  PttHarness({FakePttNode? node, this.messaging})
+    : node = node ?? FakePttNode();
+
+  final Messaging? messaging;
   final device = FakeCallDevice();
   final files = FakeIdentityFiles();
-  final node = FakePttNode();
+  final FakePttNode node;
   final identity = Uint8List.fromList(List.generate(64, (i) => i));
   late final store = MemorySecretStore()..saved = identity;
 
@@ -366,6 +374,7 @@ class PttHarness {
     },
     audio: audio,
     callDevice: device,
+    messaging: messaging,
     createCodec: FirstSampleCodec.new,
     createRadioCodec: (voice) {
       final codec = FakeRadioCodec(voice);

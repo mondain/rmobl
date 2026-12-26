@@ -432,6 +432,12 @@ int main(void) {
     exchange(ALICE, BOB, 3000);
 
     signatures();
+
+    /* A peer heard at the address it is called at can be written to. */
+    uint8_t found[RMOBL_DESTINATION_SIZE], unheard[RMOBL_DESTINATION_SIZE] = {7};
+    CHECK(rmobl_ptt_message_address_of(ends[ALICE].ptt, voice, found) == 1);
+    CHECK(memcmp(found, ends[BOB].destination, sizeof(found)) == 0);
+    CHECK(rmobl_ptt_message_address_of(ends[ALICE].ptt, unheard, found) == 0);
     from_a_stock_client();
 
     for (int i = 0; i < ENDS; ++i) {

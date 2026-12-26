@@ -82,6 +82,9 @@ abstract interface class MessageNode implements PttNode {
   /// path yet, or too much is under way.
   int? sendMessage(Uint8List message);
 
+  /// The messaging address of the peer heard at [destination], if it has been.
+  Uint8List? messageAddressOf(Uint8List destination);
+
   Uint8List signMessage(Uint8List data);
 
   SenderCheck checkSender(

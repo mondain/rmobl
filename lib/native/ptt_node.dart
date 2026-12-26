@@ -115,6 +115,11 @@ final class _PttLibrary {
             Int Function(_Ptt, Pointer<Uint8>, Size, Pointer<Size>),
             int Function(_Ptt, Pointer<Uint8>, int, Pointer<Size>)
           >('rmobl_ptt_message_take'),
+      messageAddressOf = library
+          .lookupFunction<
+            Int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>),
+            int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>)
+          >('rmobl_ptt_message_address_of'),
       messageSign = library
           .lookupFunction<
             Int Function(_Ptt, Pointer<Uint8>, Size, Pointer<Uint8>),
@@ -179,6 +184,7 @@ final class _PttLibrary {
   final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint32>, int, int)
   messageSend;
   final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Size>) messageTake;
+  final int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>) messageAddressOf;
   final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint8>) messageSign;
   final int Function(
     _Ptt,
@@ -320,6 +326,23 @@ final class NativePttNode implements MessageNode, Finalizable {
     );
     return sent == 1 ? id.value : null;
   });
+
+  @override
+  Uint8List? messageAddressOf(Uint8List destination) {
+    if (destination.length != _destinationSize) return null;
+    return using((arena) {
+      final address = arena<Uint8>(_destinationSize);
+      if (_library.messageAddressOf(
+            _open,
+            _copy(arena, destination),
+            address,
+          ) !=
+          1) {
+        return null;
+      }
+      return Uint8List.fromList(address.asTypedList(_destinationSize));
+    });
+  }
 
   @override
   Uint8List signMessage(Uint8List data) => using((arena) {

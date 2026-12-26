@@ -9,6 +9,7 @@ class ContactsScreen extends StatefulWidget {
     required this.store,
     this.offerAutoAccept = false,
     this.onSaved,
+    this.onMessage,
     super.key,
   });
 
@@ -17,6 +18,9 @@ class ContactsScreen extends StatefulWidget {
   /// Whether this platform has live calls that a contact could be let into.
   final bool offerAutoAccept;
   final ValueChanged<List<Contact>>? onSaved;
+
+  /// Opens the conversation with a contact. Null where there are no messages.
+  final Future<void> Function(Contact)? onMessage;
 
   @override
   State<ContactsScreen> createState() => _ContactsScreenState();
@@ -63,15 +67,14 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   Future<void> _edit([Contact? previous]) async {
     final contacts = _contacts!;
-    final destinations = {
-      for (final contact in contacts)
-        if (contact != previous) contact.destination,
-    };
+    final others = contacts.where((contact) => contact != previous);
     final updated = await showDialog<Contact>(
       context: context,
       builder: (_) => _ContactEditor(
         contact: previous,
-        savedDestinations: destinations,
+        savedDestinations: {for (final contact in others) ?contact.destination},
+        savedAddresses: {for (final contact in others) ?contact.messageAddress},
+        offerMessaging: widget.onMessage != null,
         offerAutoAccept: widget.offerAutoAccept,
       ),
     );
@@ -80,6 +83,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
       for (final contact in contacts) contact == previous ? updated : contact,
       if (previous == null) updated,
     ]);
+  }
+
+  Future<void> _message(Contact contact) async {
+    await widget.onMessage!(contact);
+    // Writing to someone can fill in their messaging address.
+    if (mounted) await _load();
   }
 
   Future<void> _delete(Contact contact) async {
@@ -132,23 +141,36 @@ class _ContactsScreenState extends State<ContactsScreen> {
                 return ListTile(
                   enabled: !_saving,
                   title: Text(contact.name),
-                  subtitle: Text(contact.destination),
+                  subtitle: Text(
+                    contact.destination ?? contact.messageAddress!,
+                  ),
                   onTap: _saving ? null : () => Navigator.pop(context, contact),
-                  trailing: PopupMenuButton<_ContactAction>(
-                    enabled: !_saving,
-                    tooltip: 'Manage ${contact.name}',
-                    onSelected: (action) => switch (action) {
-                      _ContactAction.edit => _edit(contact),
-                      _ContactAction.delete => _delete(contact),
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: _ContactAction.edit,
-                        child: Text('Edit'),
-                      ),
-                      PopupMenuItem(
-                        value: _ContactAction.delete,
-                        child: Text('Delete'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.onMessage != null)
+                        IconButton(
+                          tooltip: 'Message ${contact.name}',
+                          onPressed: _saving ? null : () => _message(contact),
+                          icon: const Icon(Icons.chat_outlined),
+                        ),
+                      PopupMenuButton<_ContactAction>(
+                        enabled: !_saving,
+                        tooltip: 'Manage ${contact.name}',
+                        onSelected: (action) => switch (action) {
+                          _ContactAction.edit => _edit(contact),
+                          _ContactAction.delete => _delete(contact),
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: _ContactAction.edit,
+                            child: Text('Edit'),
+                          ),
+                          PopupMenuItem(
+                            value: _ContactAction.delete,
+                            child: Text('Delete'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -173,8 +195,13 @@ class _ContactEditor extends StatefulWidget {
   const _ContactEditor({
     required this.contact,
     required this.savedDestinations,
+    required this.savedAddresses,
     required this.offerAutoAccept,
+    required this.offerMessaging,
   });
+
+  final bool offerMessaging;
+  final Set<String> savedAddresses;
 
   final bool offerAutoAccept;
 
@@ -189,6 +216,9 @@ class _ContactEditorState extends State<_ContactEditor> {
   final _form = GlobalKey<FormState>();
   late String _name;
   late String _destination;
+  late String? _address = widget.contact?.messageAddress;
+  // What is typed there, without which a call address is required.
+  late var _typedAddress = widget.contact?.messageAddress ?? '';
   late bool _autoAccept = widget.contact?.autoAccept ?? false;
 
   @override
@@ -222,6 +252,9 @@ class _ContactEditorState extends State<_ContactEditor> {
               ),
               validator: (value) {
                 final destination = (value ?? '').trim().toLowerCase();
+                if (destination.isEmpty && _typedAddress.trim().isNotEmpty) {
+                  return null;
+                }
                 if (!isReticulumDestination(destination)) {
                   return 'Enter 32 hexadecimal characters';
                 }
@@ -232,6 +265,32 @@ class _ContactEditorState extends State<_ContactEditor> {
               },
               onSaved: (value) => _destination = value!,
             ),
+            if (widget.offerMessaging) ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: widget.contact?.messageAddress,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: 'Messaging address (LXMF)',
+                  helperText: 'Optional for RMobl users',
+                ),
+                onChanged: (value) => _typedAddress = value,
+                validator: (value) {
+                  final address = (value ?? '').trim().toLowerCase();
+                  if (address.isEmpty) return null;
+                  if (!isReticulumDestination(address)) {
+                    return 'Enter 32 hexadecimal characters';
+                  }
+                  if (widget.savedAddresses.contains(address)) {
+                    return 'Address already saved';
+                  }
+                  return null;
+                },
+                onSaved: (value) => _address = value,
+              ),
+            ],
             if (widget.offerAutoAccept)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -257,6 +316,7 @@ class _ContactEditorState extends State<_ContactEditor> {
               Contact(
                 name: _name,
                 destination: _destination,
+                messageAddress: _address,
                 autoAccept: _autoAccept,
               ),
             );
