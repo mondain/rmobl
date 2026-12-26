@@ -32,6 +32,10 @@ void main() {
 
     expect(find.textContaining('collects no data'), findsOneWidget);
     expect(
+      find.textContaining('Message history is kept on this device'),
+      findsOneWidget,
+    );
+    expect(
       find.text('https://mondain.github.io/rmobl/privacy.html'),
       findsOneWidget,
     );

@@ -7,7 +7,10 @@ import '../storage/app_storage.dart';
 /// require of the announces they pass on. It takes seconds to find and depends
 /// only on the identity, so it is kept. It is not secret.
 class PttStamp {
-  PttStamp(this._storage, this._find);
+  PttStamp(this._storage, this._find, {this.entry = StorageEntry.stamp});
+
+  /// Where the stamp is kept: each destination has its own.
+  final StorageEntry entry;
 
   final AppStorage _storage;
   final Future<Uint8List> Function(Uint8List material) _find;
@@ -17,7 +20,7 @@ class PttStamp {
   /// The stamp last found, if it can be read. It may be another identity's.
   Future<Uint8List?> saved() async {
     try {
-      final contents = await _storage.read(StorageEntry.stamp);
+      final contents = await _storage.read(entry);
       return contents == null ? null : base64Decode(contents);
     } catch (_) {
       return null;
@@ -32,7 +35,7 @@ class PttStamp {
     try {
       final stamp = await _find(material);
       try {
-        await _storage.write(StorageEntry.stamp, base64Encode(stamp));
+        await _storage.write(entry, base64Encode(stamp));
       } catch (_) {
         // It is searched for again next time.
       }

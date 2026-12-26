@@ -6,7 +6,8 @@ and two-way calls between RMobl installs through a Reticulum node on TCP, both
 tried between Android and iOS devices. A [Linux desktop build](#linux) can
 stand in as one end when testing.
 
-It is early software, and RMobl does not yet talk to Sideband or LXST.
+It is early software. It exchanges text messages with Sideband, but does not yet
+talk or call with Sideband or LXST.
 
 On Android, iOS and Linux it can also talk to another RMobl install
 [over an RNode radio](#over-an-rnode-radio). Voice over radio is new and has had
@@ -171,6 +172,35 @@ the call. Calls need a server connection; a radio cannot carry them. Not in
 this version: calls while the app is in the background or the screen is
 locked, the phone's own call screen, video, group calls, call history and
 Sideband.
+
+### Messages
+
+On Android, iOS and Linux, RMobl sends text messages while both ends are
+connected. They use LXMF, so they can be exchanged with another RMobl or with
+[Sideband](https://github.com/markqvist/Sideband).
+
+- **Message** on a contact opens the conversation. RMobl fills in an RMobl
+  contact's messaging address once it has heard them. For a Sideband user,
+  enter the LXMF address Sideband shows; such a contact needs no Reticulum
+  destination.
+- **Messages** in the app bar lists conversations and shows your own messaging
+  address. Those from addresses not in your contacts are listed apart, to save
+  or delete.
+- A message shows **Delivered** once the other app confirms it, and **Not
+  delivered** if no confirmation comes. Nothing is stored for later: there is
+  no propagation node support.
+- **Sender not verified** marks a message whose signature could not be checked
+  because the sender's key had not been learned.
+- Text only, up to 4096 characters. Sideband's icons and telemetry are ignored,
+  and there are no attachments, groups or notifications.
+- History is stored unencrypted on the device, the latest 500 messages of each
+  conversation.
+
+If RMobl uses an identity imported from Sideband, both apps have the same
+messaging address, and a message can reach either one.
+
+Messages from RMobl carry no ratchet, so one short enough to travel in a single
+packet lacks forward secrecy.
 
 ### Who can be heard
 
@@ -411,7 +441,8 @@ RMobl to Sideband has not been tried.
 browser's local storage on the web. Tap a contact to use its address, or use
 the button at the end of the destination box. The box shows the contact's name
 when the destination belongs to one. Use a contact's menu to edit or delete
-it.
+it. On Android, iOS and Linux a contact can also hold a messaging address;
+see [Messages](#messages).
 
 **Appearance** chooses System, Light, or Dark. **About RMobl** shows the
 version, the open-source licenses, and on Android, iOS and Linux whether the

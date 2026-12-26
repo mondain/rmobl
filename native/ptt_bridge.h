@@ -104,6 +104,12 @@ RMOBL_NODE_API int rmobl_ptt_messaging_stamp_material(const rmobl_ptt *ptt,
     uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]);
 RMOBL_NODE_API int rmobl_ptt_messaging_set_stamp(rmobl_ptt *ptt,
     const uint8_t stamp[RMOBL_STAMP_SIZE]);
+/* The messaging destination of whoever announced destination, so that someone
+ * known by the address they are called at can be written to. Returns 0 when
+ * they have not been heard. */
+RMOBL_NODE_API int rmobl_ptt_message_address_of(const rmobl_ptt *ptt,
+    const uint8_t destination[RMOBL_DESTINATION_SIZE],
+    uint8_t address[RMOBL_DESTINATION_SIZE]);
 /* Signs data with the local identity. */
 RMOBL_NODE_API int rmobl_ptt_message_sign(const rmobl_ptt *ptt, const uint8_t *data,
     size_t size, uint8_t signature[RMOBL_SIGNATURE_SIZE]);

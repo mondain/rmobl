@@ -10,6 +10,9 @@ import 'contacts/contact.dart';
 import 'contacts/contacts_screen.dart';
 import 'contacts/contacts_store.dart';
 import 'device/device_tests.dart';
+import 'messaging/conversation_screen.dart';
+import 'messaging/conversations_screen.dart';
+import 'messaging/messaging.dart';
 import 'native/native_check.dart';
 import 'native_licenses.dart';
 import 'ptt/connection_settings.dart';
@@ -174,6 +177,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   // Who this side is calling, until the call is answered or ends.
   String? _called;
   bool _offering = false;
+  bool _learning = false;
   Map<String, String> _names = {};
   // Set while the destination is one a caller put there.
   String? _callerDestination;
@@ -195,6 +199,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
   void initState() {
     super.initState();
     _ptt = widget.createPtt?.call()?..addListener(_pttChanged);
+    if (_messaging case final messaging?) {
+      messaging.addListener(_messagesChanged);
+      unawaited(messaging.load());
+    }
     _lifecycle = AppLifecycleListener(
       onInactive: () {
         _stopSession();
@@ -203,6 +211,101 @@ class _VoiceScreenState extends State<VoiceScreen> {
       onHide: () => _ptt?.disconnect(),
     );
     unawaited(_loadContacts());
+  }
+
+  Messaging? get _messaging => _ptt?.messaging;
+
+  void _messagesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Fills in where to write to the contacts that have been heard.
+  Future<void> _learnAddresses() async {
+    final messaging = _messaging;
+    if (messaging == null || _learning) return;
+    final heard = _ptt!.peers.toSet();
+    if (heard.isEmpty) return;
+    _learning = true;
+    try {
+      final contacts = await widget.contactsStore.read();
+      // An address belongs to the contact that has it already.
+      final taken = {for (final c in contacts) ?c.messageAddress};
+      var found = false;
+      for (var i = 0; i < contacts.length; i++) {
+        final contact = contacts[i];
+        if (contact.messageAddress != null ||
+            !heard.contains(contact.destination)) {
+          continue;
+        }
+        final address = messaging.addressOf(contact.destination!);
+        if (address == null || !taken.add(address)) continue;
+        contacts[i] = contact.withMessageAddress(address);
+        found = true;
+      }
+      if (!found) return;
+      await widget.contactsStore.write(contacts);
+      if (mounted) _applyContacts(contacts);
+    } catch (_) {
+      // Writing to them looks again.
+    } finally {
+      _learning = false;
+    }
+  }
+
+  /// Opens the conversation with [contact], where they can be written to.
+  Future<void> _message(Contact contact) async {
+    final messaging = _messaging!;
+    var address = contact.messageAddress;
+    if (address == null) {
+      address = messaging.addressOf(contact.destination!);
+      if (address == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${contact.name} has not been heard yet. Connect while they are '
+              'connected, or add their messaging address.',
+            ),
+          ),
+        );
+        return;
+      }
+      try {
+        final contacts = await widget.contactsStore.read();
+        if (!contacts.any((c) => c.messageAddress == address)) {
+          await _saveContact(contact.withMessageAddress(address));
+        }
+      } catch (_) {
+        _contactsNotSaved();
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ConversationScreen(
+          messaging: messaging,
+          address: address!,
+          title: contact.name,
+        ),
+      ),
+    );
+  }
+
+  void _openMessages() {
+    FocusScope.of(context).unfocus();
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ConversationsScreen(
+            messaging: _messaging!,
+            store: widget.contactsStore,
+            askName: _askCallerName,
+            onSaved: (contacts) {
+              if (mounted) _applyContacts(contacts);
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadContacts() async {
@@ -217,13 +320,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
   void _applyContacts(List<Contact> contacts) {
     setState(() {
       _names = {
-        for (final contact in contacts) contact.destination: contact.name,
+        for (final contact in contacts) ?contact.destination: contact.name,
       };
     });
     _ptt?.contactNames = _names;
     _ptt?.trust({
       for (final contact in contacts)
-        if (contact.autoAccept) contact.destination,
+        if (contact.autoAccept) ?contact.destination,
     });
   }
 
@@ -282,17 +385,21 @@ class _VoiceScreenState extends State<VoiceScreen> {
     builder: (_) => const _CallerNameDialog(),
   );
 
-  /// Saves [saved] in place of any contact with its destination.
+  /// Saves [saved] in place of any contact with one of its addresses.
   Future<void> _saveContact(Contact saved) async {
     // Read again: the contacts may have changed while a name was typed.
     final contacts = [
       for (final contact in await widget.contactsStore.read())
-        if (contact.destination != saved.destination) contact,
+        if (!_same(contact.destination, saved.destination) &&
+            !_same(contact.messageAddress, saved.messageAddress))
+          contact,
       saved,
     ];
     await widget.contactsStore.write(contacts);
     if (mounted) _applyContacts(contacts);
   }
+
+  static bool _same(String? one, String? other) => one != null && one == other;
 
   void _contactsNotSaved() {
     if (!mounted) return;
@@ -304,15 +411,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
     try {
       final contacts = await widget.contactsStore.read();
       if (!mounted) return;
-      var name = contacts
+      final known = contacts
           .where((contact) => contact.destination == destination)
-          .firstOrNull
-          ?.name;
-      name ??= await _askCallerName();
+          .firstOrNull;
+      final name = known?.name ?? await _askCallerName();
       if (!mounted || name == null) return;
       // Applying this accepts the caller too, if it is still waiting.
       await _saveContact(
-        Contact(name: name, destination: destination, autoAccept: true),
+        Contact(
+          name: name,
+          destination: destination,
+          messageAddress: known?.messageAddress,
+          autoAccept: true,
+        ),
       );
     } catch (_) {
       _contactsNotSaved();
@@ -341,6 +452,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       _callerDestination = null;
     }
     setState(() {});
+    unawaited(_learnAddresses());
     if (newlyConnected &&
         _session.mode == VoiceMode.pushToTalk &&
         _session.hasDestination) {
@@ -366,6 +478,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _messaging?.removeListener(_messagesChanged);
     _ptt?.removeListener(_pttChanged);
     _ptt?.dispose();
     _destination.dispose();
@@ -386,10 +499,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
     }
     if (!mounted) return;
     _applyContacts(contacts);
+    final callable = [
+      for (final contact in contacts)
+        if (contact.destination != null) contact,
+    ];
     final contact = await showModalBottomSheet<Contact>(
       context: context,
       builder: (context) => SafeArea(
-        child: contacts.isEmpty
+        child: callable.isEmpty
             ? const Padding(
                 padding: EdgeInsets.all(24),
                 child: Text('No contacts yet'),
@@ -397,10 +514,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
             : ListView(
                 shrinkWrap: true,
                 children: [
-                  for (final contact in contacts)
+                  for (final contact in callable)
                     ListTile(
                       title: Text(contact.name),
-                      subtitle: Text(contact.destination),
+                      subtitle: Text(contact.destination!),
                       onTap: () => Navigator.pop(context, contact),
                     ),
                 ],
@@ -408,8 +525,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
       ),
     );
     if (!mounted || contact == null || !_session.isIdle || _inCall) return;
-    _destination.text = contact.destination;
-    _chooseDestination(contact.destination);
+    _destination.text = contact.destination!;
+    _chooseDestination(contact.destination!);
   }
 
   Future<void> _openContacts() async {
@@ -419,6 +536,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         builder: (_) => ContactsScreen(
           store: widget.contactsStore,
           offerAutoAccept: _ptt != null,
+          onMessage: _messaging == null ? null : _message,
           onSaved: (contacts) {
             if (mounted) _applyContacts(contacts);
           },
@@ -426,8 +544,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
       ),
     );
     if (!mounted || contact == null || !_session.isIdle || _inCall) return;
-    _destination.text = contact.destination;
-    _chooseDestination(contact.destination);
+    final destination = contact.destination;
+    // There is no one to call, only to write to.
+    if (destination == null) {
+      if (_messaging != null) await _message(contact);
+      return;
+    }
+    _destination.text = destination;
+    _chooseDestination(destination);
   }
 
   void _openRadio(RadioPlatform radio) {
@@ -481,8 +605,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
         const SizedBox(height: 12),
         const Text(
           'Privacy: RMobl has no accounts, ads or analytics, and its developer '
-          'collects no data. Voice goes only to the person you call or talk '
-          'to, through the server or radio you choose. The full policy:',
+          'collects no data. Voice and messages go only to the person you '
+          'call or write to, through the server or radio you choose. Message '
+          'history is kept on this device. The full policy:',
         ),
         const SelectableText('https://mondain.github.io/rmobl/privacy.html'),
         const SizedBox(height: 12),
@@ -626,6 +751,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
               tooltip: 'Radio',
               onPressed: idle && offline ? () => _openRadio(radio) : null,
               icon: const Icon(Icons.settings_input_antenna),
+            ),
+          if (_messaging case final messaging?)
+            IconButton(
+              tooltip: 'Messages',
+              onPressed: idle ? _openMessages : null,
+              icon: Badge.count(
+                count: messaging.totalUnread,
+                isLabelVisible: messaging.totalUnread > 0,
+                child: const Icon(Icons.chat_outlined),
+              ),
             ),
           IconButton(
             tooltip: 'Contacts',

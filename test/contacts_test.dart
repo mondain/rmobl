@@ -35,6 +35,23 @@ void main() {
     expect(await reopened.read(), isEmpty);
   });
 
+  test('a contact can be written to, called, or both', () async {
+    await store.write([
+      Contact(name: 'Alex', destination: destination),
+      Contact(name: 'Sam', messageAddress: ' ${newDestination.toUpperCase()} '),
+    ]);
+
+    final saved = await store.read();
+    expect(saved[0].messageAddress, isNull);
+    expect(saved[1].destination, isNull);
+    expect(saved[1].messageAddress, newDestination);
+    expect(() => Contact(name: 'Nobody'), throwsFormatException);
+    expect(
+      () => Contact(name: 'Bad', messageAddress: 'abc'),
+      throwsFormatException,
+    );
+  });
+
   test('automatic acceptance is off unless saved with a contact', () async {
     await store.write([
       Contact(name: 'Alex', destination: destination),

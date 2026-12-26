@@ -177,6 +177,11 @@ class _ImportDialogState extends State<_ImportDialog> {
               'Sideband address: ${widget.session.messagingAddress(chosen)}',
             ),
             const Text('Check that it matches the address Sideband shows.'),
+            if (widget.session.messaging != null)
+              const Text(
+                'If Sideband keeps using this identity, both apps receive '
+                'messages at that address, and one can reach either one.',
+              ),
           ],
         ],
       ),

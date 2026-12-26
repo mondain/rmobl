@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../audio/opus_voice_codec.dart';
 import '../audio/voice_audio.dart';
+import '../messaging/messaging.dart';
 import '../native/hdlc.dart';
 import '../native/native_library.dart';
 import '../native/ptt_node.dart';
@@ -14,6 +15,7 @@ import '../radio/bluez_ble_serial.dart';
 import '../radio/channel_ble_serial.dart';
 import '../radio/channel_usb_serial.dart';
 import '../radio/serial_devices.dart';
+import '../storage/app_storage.dart';
 import '../storage/file_app_storage.dart';
 import 'channel_identity_files.dart';
 import 'channel_secret_store.dart';
@@ -31,6 +33,11 @@ final _identity = PttIdentity(
 
 // Shared, so that only one search runs however many sessions there are.
 final _stamp = PttStamp(defaultAppStorage, findStamp);
+final _messageStamp = PttStamp(
+  defaultAppStorage,
+  findStamp,
+  entry: StorageEntry.messageStamp,
+);
 
 PttSession Function()? createPtt() {
   if (!hasNativeLibraries) return null;
@@ -38,6 +45,11 @@ PttSession Function()? createPtt() {
     identity: _identity,
     identityFiles: const ChannelIdentityFiles(),
     stamp: _stamp,
+    messaging: Messaging(
+      storage: defaultAppStorage,
+      sha256: NativePttNode.sha256,
+      stamp: _messageStamp,
+    ),
     messagingAddress: NativePttNode.messagingAddress,
     createNode: (identity, bitrate) =>
         NativePttNode(identity, bitrate: bitrate),

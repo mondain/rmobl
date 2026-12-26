@@ -23,6 +23,7 @@ class PttSession extends LinkSession {
     required VoiceCodec Function() createCodec,
     required RadioCodec Function(RadioVoice) createRadioCodec,
     CallDevice? callDevice,
+    super.messaging,
   }) {
     // Ahead of push-to-talk, to see a call's messages first.
     if (callDevice == null) {
