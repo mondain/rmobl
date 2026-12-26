@@ -563,6 +563,9 @@ flutter build linux
 build/linux/x64/release/bundle/rmobl
 ```
 
+[Building and installing on Linux](docs/linux-install.md) covers installing it
+for your own user, adding a menu entry and importing an identity.
+
 `flutter run -d linux` runs a debug build. Audio goes to the system's default
 microphone and speaker through PulseAudio, or PipeWire standing in for it.
 
