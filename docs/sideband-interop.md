@@ -1,4 +1,4 @@
-# Sideband voice interoperability
+# Sideband interoperability
 
 RMobl’s first interoperability target is stock [Sideband](https://github.com/markqvist/Sideband) 2.0.1. That
 release advertises full-duplex [LXST](https://github.com/markqvist/LXST) telephony and direct half-duplex
@@ -7,6 +7,10 @@ push-to-talk. RMobl uses [Reticulum-C](https://github.com/mondain/reticulum-c) f
 [Sideband 2.0.1 release notes](https://github.com/markqvist/Sideband/releases/tag/2.0.1)
 
 ## Where this stands
+
+Text messages can be exchanged with Sideband while both are connected, using
+LXMF; see [LXMF messages](#lxmf-messages). RMobl's other message format,
+`rmobl.pm`, is read only by RMobl.
 
 No voice interoperability exists yet. RMobl's calls and push-to-talk work
 between RMobl installs only: they use its own destination name, `rmobl.ptt`,
@@ -93,8 +97,16 @@ RMobl's own protocol, so they are not evidence of interoperability.
   Sideband arrived with good signatures and showed as delivered. Replies of 23
   characters (one packet) and 530 (Resource over a link) were shown by
   Sideband and confirmed to the sender.
-- Not tried: titles sent by Sideband, attachments, propagation nodes, and a
-  network with transport nodes between the two.
+- With version 0.8.0's message screens, through one local transport node:
+  short and long messages from RMobl to Sideband were delivered, as were three
+  replies from Sideband. An earlier first reply showed "Waiting for path", then
+  "Establishing link", then failed after about two minutes. No packets were
+  captured, it did not recur in three more tries, and the cause is unknown.
+- With RMobl using an identity imported from Sideband, both apps on one phone
+  have the same messaging address, so they cannot write to each other, and a
+  message from elsewhere can reach either.
+- Not tried: titles sent by Sideband, attachments, propagation nodes, a public
+  network, and radio.
 
 ## Compatibility acceptance
 
