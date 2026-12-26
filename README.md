@@ -176,8 +176,9 @@ Sideband.
 ### Messages
 
 On Android, iOS and Linux, RMobl sends text messages while both ends are
-connected. They use LXMF, so they can be exchanged with another RMobl or with
-[Sideband](https://github.com/markqvist/Sideband).
+connected. By default they use LXMF, so they can be exchanged with another RMobl
+or with [Sideband](https://github.com/markqvist/Sideband). RMobl's own smaller
+format, [rmobl.pm](#the-rmoblpm-format), can be chosen instead.
 
 - **Message** on a contact opens the conversation. RMobl fills in an RMobl
   contact's messaging address once it has heard them. For a Sideband user,
@@ -189,6 +190,10 @@ connected. They use LXMF, so they can be exchanged with another RMobl or with
 - A message shows **Delivered** once the other app confirms it, and **Not
   delivered** if no confirmation comes. Nothing is stored for later: there is
   no propagation node support.
+- **Message format**, on the Messages screen, chooses what you send in. Both
+  formats are always received, into one conversation. rmobl.pm reaches only
+  RMobl: to anyone else the message is not delivered, and RMobl does not switch
+  to LXMF on its own.
 - **Sender not verified** marks a message whose signature could not be checked
   because the sender's key had not been learned.
 - Text only, up to 4096 characters. Sideband's icons and telemetry are ignored,
@@ -201,6 +206,34 @@ messaging address, and a message can reach either one.
 
 Messages from RMobl carry no ratchet, so one short enough to travel in a single
 packet lacks forward secrecy.
+
+#### The rmobl.pm format
+
+Each instance has a second destination, `rmobl.pm`, for the same identity as its
+`lxmf.delivery` messaging address, and announces both. A sender is always named
+by their messaging address.
+
+A message body is:
+
+| Bytes | Content |
+| --- | --- |
+| 1 | `0x10` if the text is plain, `0x11` if it is compressed |
+| 4 | A number, big endian, the same at every try of one message |
+| rest | The text in UTF-8, or its compression |
+
+Compression is raw deflate with a preset dictionary of common phrases, used only
+when the result is smaller. The dictionary is in
+[`lib/messaging/deflate.dart`](lib/messaging/deflate.dart) and is part of the
+format.
+
+A short message is one packet to the recipient's `rmobl.pm` destination, holding
+the sender's messaging address (16 bytes), their Ed25519 signature (64 bytes)
+and the body. The signature covers the recipient's `rmobl.pm` destination, the
+sender's address and the body. A longer message goes over a link: the sender
+identifies on it and sends the body alone, as a resource.
+
+Over a short message this saves about ten bytes of overhead against LXMF, plus
+what compression takes off the text; over a link the overhead is five bytes.
 
 ### Who can be heard
 

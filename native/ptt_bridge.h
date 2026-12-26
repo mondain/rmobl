@@ -34,7 +34,8 @@ enum rmobl_ptt_event {
     RMOBL_PTT_INCOMING, /* data: the destination of a peer that called */
     RMOBL_PTT_PEER_HERE, /* data: the destination of a peer that says it is there */
     RMOBL_PTT_PEER_LEFT, /* data: the destination of a peer that says it is leaving */
-    RMOBL_PTT_MESSAGE,   /* no data: take it with rmobl_ptt_message_take() */
+    RMOBL_PTT_MESSAGE,   /* data: its RMOBL_MESSAGE_* kind, 1 byte; take it
+                          * with rmobl_ptt_message_take() */
     RMOBL_PTT_DELIVERED, /* data: the id of a sent message, 4 bytes big endian */
     RMOBL_PTT_FAILED     /* data: the id of a message that was not confirmed */
 };
@@ -86,7 +87,15 @@ RMOBL_NODE_API int rmobl_ptt_tick(rmobl_ptt *ptt, uint64_t unix_seconds, uint64_
 #define RMOBL_MESSAGE_CAPACITY 16384
 #define RMOBL_SIGNATURE_SIZE 64
 
-/* Lets this instance receive messages. Announces for it carry app_data. */
+/* What a taken message is. */
+enum {
+    RMOBL_MESSAGE_LXMF,              /* a whole message, as above */
+    RMOBL_MESSAGE_COMPACT_SIGNED,    /* sender, signature, body */
+    RMOBL_MESSAGE_COMPACT_IDENTIFIED /* sender, body: the link vouches for it */
+};
+
+/* Lets this instance receive messages, at "lxmf.delivery" and at "rmobl.pm".
+ * Announces for the first carry app_data. */
 RMOBL_NODE_API int rmobl_ptt_messaging_start(rmobl_ptt *ptt, const uint8_t *app_data,
     size_t size);
 RMOBL_NODE_API int rmobl_ptt_messaging_destination(const rmobl_ptt *ptt,
@@ -110,6 +119,28 @@ RMOBL_NODE_API int rmobl_ptt_messaging_set_stamp(rmobl_ptt *ptt,
 RMOBL_NODE_API int rmobl_ptt_message_address_of(const rmobl_ptt *ptt,
     const uint8_t destination[RMOBL_DESTINATION_SIZE],
     uint8_t address[RMOBL_DESTINATION_SIZE]);
+/* "rmobl.pm" messages are to and from RMobl only. Its sender is named by
+ * their "lxmf.delivery" address, which is what contacts hold. These are as the
+ * functions above, for the "rmobl.pm" destination. */
+RMOBL_NODE_API int rmobl_ptt_compact_destination(const rmobl_ptt *ptt,
+    uint8_t destination[RMOBL_DESTINATION_SIZE]);
+RMOBL_NODE_API int rmobl_ptt_compact_announce(rmobl_ptt *ptt, uint64_t unix_seconds,
+    uint64_t now_ms);
+RMOBL_NODE_API int rmobl_ptt_compact_stamp_material(const rmobl_ptt *ptt,
+    uint8_t material[RMOBL_STAMP_MATERIAL_SIZE]);
+RMOBL_NODE_API int rmobl_ptt_compact_set_stamp(rmobl_ptt *ptt,
+    const uint8_t stamp[RMOBL_STAMP_SIZE]);
+/* The "rmobl.pm" destination of whoever has the messaging address. Returns 0
+ * and asks the network for them when they have not been heard. */
+RMOBL_NODE_API int rmobl_ptt_compact_address_of(rmobl_ptt *ptt,
+    const uint8_t address[RMOBL_DESTINATION_SIZE],
+    uint8_t compact[RMOBL_DESTINATION_SIZE], uint64_t unix_seconds, uint64_t now_ms);
+/* message is the recipient's "rmobl.pm" destination, the sender's messaging
+ * address, their signature and the body. A short one goes as one packet; a
+ * long one over a link, where this instance identifies itself and sends only
+ * the body. Otherwise as rmobl_ptt_message_send(). */
+RMOBL_NODE_API int rmobl_ptt_compact_send(rmobl_ptt *ptt, const uint8_t *message,
+    size_t size, uint32_t *id, uint64_t unix_seconds, uint64_t now_ms);
 /* Signs data with the local identity. */
 RMOBL_NODE_API int rmobl_ptt_message_sign(const rmobl_ptt *ptt, const uint8_t *data,
     size_t size, uint8_t signature[RMOBL_SIGNATURE_SIZE]);

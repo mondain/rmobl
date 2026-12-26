@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../audio/opus_voice_codec.dart';
 import '../audio/voice_audio.dart';
+import '../messaging/deflate.dart';
 import '../messaging/messaging.dart';
 import '../native/hdlc.dart';
 import '../native/native_library.dart';
@@ -39,6 +40,12 @@ final _messageStamp = PttStamp(
   entry: StorageEntry.messageStamp,
 );
 
+final _compactStamp = PttStamp(
+  defaultAppStorage,
+  findStamp,
+  entry: StorageEntry.compactStamp,
+);
+
 PttSession Function()? createPtt() {
   if (!hasNativeLibraries) return null;
   return () => PttSession(
@@ -48,7 +55,9 @@ PttSession Function()? createPtt() {
     messaging: Messaging(
       storage: defaultAppStorage,
       sha256: NativePttNode.sha256,
+      compression: deflate,
       stamp: _messageStamp,
+      compactStamp: _compactStamp,
     ),
     messagingAddress: NativePttNode.messagingAddress,
     createNode: (identity, bitrate) =>

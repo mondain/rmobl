@@ -49,7 +49,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     final note = switch (message.state) {
       MessageState.sending => 'Sending',
       MessageState.delivered => 'Delivered',
-      MessageState.failed => 'Not delivered',
+      MessageState.failed => message.reason ?? 'Not delivered',
       MessageState.received when !message.verified => 'Sender not verified',
       MessageState.received => null,
     };

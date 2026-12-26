@@ -20,6 +20,7 @@ enum { INBOX_SIZE = 8, PENDING_SIZE = 8 };
 
 /* A received message the host has yet to take. */
 typedef struct received_message {
+    uint8_t kind;
     uint8_t *data;
     size_t size;
 } received_message;
@@ -39,6 +40,7 @@ typedef struct message_link {
     rnc_link *link; /* NULL when free */
     rnc_resource *resource;
     uint8_t id[16];
+    int compact; /* carries rmobl.pm */
     uint64_t opened_ms;
     /* The message being sent, until the transfer has its copy. */
     uint8_t *outgoing;
@@ -73,6 +75,7 @@ struct rmobl_ptt {
     /* Private messages: see message_bridge.c. */
     int messaging;
     uint8_t message_destination[RMOBL_DESTINATION_SIZE];
+    uint8_t compact_destination[RMOBL_DESTINATION_SIZE];
     received_message inbox[INBOX_SIZE];
     size_t inbox_first, inbox_count;
     pending_message pending[PENDING_SIZE];

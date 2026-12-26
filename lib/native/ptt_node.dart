@@ -120,6 +120,35 @@ final class _PttLibrary {
             Int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>),
             int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>)
           >('rmobl_ptt_message_address_of'),
+      compactDestination = library.lookupFunction<_BytesNative, _Bytes>(
+        'rmobl_ptt_compact_destination',
+      ),
+      compactAnnounce = library.lookupFunction<_TimedNative, _Timed>(
+        'rmobl_ptt_compact_announce',
+      ),
+      compactStampMaterial = library.lookupFunction<_BytesNative, _Bytes>(
+        'rmobl_ptt_compact_stamp_material',
+      ),
+      setCompactStamp = library.lookupFunction<_BytesNative, _Bytes>(
+        'rmobl_ptt_compact_set_stamp',
+      ),
+      compactSend = library
+          .lookupFunction<
+            Int Function(
+              _Ptt,
+              Pointer<Uint8>,
+              Size,
+              Pointer<Uint32>,
+              Uint64,
+              Uint64,
+            ),
+            int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint32>, int, int)
+          >('rmobl_ptt_compact_send'),
+      compactAddressOf = library
+          .lookupFunction<
+            Int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>, Uint64, Uint64),
+            int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>, int, int)
+          >('rmobl_ptt_compact_address_of'),
       messageSign = library
           .lookupFunction<
             Int Function(_Ptt, Pointer<Uint8>, Size, Pointer<Uint8>),
@@ -185,6 +214,14 @@ final class _PttLibrary {
   messageSend;
   final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Size>) messageTake;
   final int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>) messageAddressOf;
+  final _Bytes compactDestination;
+  final _Timed compactAnnounce;
+  final _Bytes compactStampMaterial;
+  final _Bytes setCompactStamp;
+  final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint32>, int, int)
+  compactSend;
+  final int Function(_Ptt, Pointer<Uint8>, Pointer<Uint8>, int, int)
+  compactAddressOf;
   final int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint8>) messageSign;
   final int Function(
     _Ptt,
@@ -314,9 +351,56 @@ final class NativePttNode implements MessageNode, Finalizable {
       );
 
   @override
-  int? sendMessage(Uint8List message) => using((arena) {
+  Uint8List get compactDestination =>
+      _read(_library.compactDestination, _destinationSize);
+
+  @override
+  void announceCompact() {
+    _library.compactAnnounce(_open, _unixSeconds, _now);
+  }
+
+  @override
+  Uint8List get compactStampMaterial =>
+      _read(_library.compactStampMaterial, stampMaterialSize);
+
+  @override
+  bool setCompactStamp(Uint8List stamp) =>
+      stamp.length == stampSize &&
+      using(
+        (arena) => _library.setCompactStamp(_open, _copy(arena, stamp)) == 1,
+      );
+
+  @override
+  Uint8List? compactAddressOf(Uint8List address) {
+    if (address.length != _destinationSize) return null;
+    return using((arena) {
+      final compact = arena<Uint8>(_destinationSize);
+      if (_library.compactAddressOf(
+            _open,
+            _copy(arena, address),
+            compact,
+            _unixSeconds,
+            _now,
+          ) !=
+          1) {
+        return null;
+      }
+      return Uint8List.fromList(compact.asTypedList(_destinationSize));
+    });
+  }
+
+  @override
+  int? sendMessage(Uint8List message) => _send(_library.messageSend, message);
+
+  @override
+  int? sendCompact(Uint8List message) => _send(_library.compactSend, message);
+
+  int? _send(
+    int Function(_Ptt, Pointer<Uint8>, int, Pointer<Uint32>, int, int) function,
+    Uint8List message,
+  ) => using((arena) {
     final id = arena<Uint32>();
-    final sent = _library.messageSend(
+    final sent = function(
       _open,
       _copy(arena, message),
       message.length,
@@ -496,8 +580,9 @@ final class NativePttNode implements MessageNode, Finalizable {
       6 => PttIncoming(bytes),
       7 => PttPeer(bytes, PttPresence.here),
       8 => PttPeer(bytes, PttPresence.leaving),
-      // Every such event has a message waiting.
-      9 => PttMessage(_takeMessage()!),
+      // Every such event has a message waiting. Its kinds mirror
+      // RMOBL_MESSAGE_*.
+      9 => PttMessage(_takeMessage()!, MessageKind.values[bytes.single]),
       10 => PttDelivery(_id(bytes), delivered: true),
       11 => PttDelivery(_id(bytes), delivered: false),
       _ => throw StateError('Unknown event $type'),
