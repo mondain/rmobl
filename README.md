@@ -19,6 +19,7 @@ only short indoor tests.
 | --- | --- | --- | --- | --- |
 | Push-to-talk with live audio | Yes | Simulated | Yes | Tried briefly |
 | Two-way calls through a server | Tried briefly | Simulated | Tried briefly | Tried briefly |
+| Text messages | Tried briefly | No | Not yet built | Built, not yet tried |
 | Contacts and appearance | Yes | Yes | Yes | Built, not yet tried |
 | Saved identity, import and export | Yes | No | Built, not yet tried | Built, not yet tried |
 | Push-to-talk connection over a Bluetooth RNode | Tried briefly | No | Tried briefly | Tried briefly |
@@ -37,6 +38,12 @@ audio heard in both directions. With version 0.4.0, a call of about three
 minutes between a Pixel 10 Pro XL and the moto connected, carried data both ways
 and hung up cleanly on both; nobody listened to its audio.
 
+Text messages have been tried between a Pixel 10 Pro XL and Sideband on the
+same phone, and between that phone and RMobl's messaging code run on a Linux
+computer, through a node on the computer. The Linux app's message screens have
+not been tried by hand, iOS has not been built with messages, and no message
+has been sent over a radio.
+
 Calls between the Linux build and a phone have also been tried by hand, and
 worked by ear. So did push-to-talk from the Linux build over a USB radio;
 through a server, and over a Bluetooth radio, its push-to-talk has not been
@@ -49,7 +56,8 @@ tried. See [testing through a public server](docs/public-server-testing.md).
 
 The web app at <https://mondain.github.io/rmobl/> is built from the latest
 published release. Releases up to v0.1.0 predate push-to-talk, the radio and
-the device tests, calls arrived in v0.4.0 and the Linux build in v0.5.0. The
+the device tests, calls arrived in v0.4.0, the Linux build in v0.5.0 and text
+messages in v0.8.0. The
 [privacy policy](https://mondain.github.io/rmobl/privacy.html) is published with
 the web app. Releases from v0.6.0 include a [Linux package](#linux). Releases
 do not include Android or iOS packages, so build those from source.
@@ -765,8 +773,8 @@ To release, merge the version change into `main`, then tag that commit with
 `v` followed by the version without the build number:
 
 ```sh
-git tag -a v0.7.0 -m "RMobl 0.7.0"
-git push origin v0.7.0
+git tag -a v0.8.0 -m "RMobl 0.8.0"
+git push origin v0.8.0
 ```
 
 Pushing the tag is the release: there is no draft or approval step. The
